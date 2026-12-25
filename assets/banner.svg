@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" font-family="system-ui,Segoe UI,Arial,sans-serif">
+<rect width="1200" height="320" rx="24" fill="#253878"/>
+<g stroke="#fff" fill="none" stroke-linecap="round">
+<path d="M90 210a80 80 0 0 1 160 0" stroke-width="14"/><path d="M75 210h190" stroke-width="14"/><path d="M135 210v-65M170 210v-80M205 210v-65" stroke-width="8"/></g>
+<circle cx="170" cy="92" r="16" fill="#5ee2be"/>
+<text x="320" y="150" font-size="76" font-weight="700" fill="#fff">Agent Bridge</text>
+<text x="322" y="205" font-size="30" fill="#c9d4ff">Let your AI agent use your browser, with your permission</text>
+<text x="322" y="250" font-size="22" fill="#5ee2be">MCP + HTTP  ·  Approvals  ·  Allowed sites  ·  Voice tasks</text>
+</svg>

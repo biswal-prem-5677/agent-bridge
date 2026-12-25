@@ -1,0 +1,51 @@
+# Tools and API
+
+## Tools
+"Ask: every change / risky" shows whether you are asked in that approval mode.
+
+| Tool | Inputs | Every change | Risky only | Works in read-only |
+|---|---|---|---|---|
+| `get_task` | none | no | no | yes |
+| `list_tabs` | none | no | no | yes |
+| `snapshot` | `tabId?` | no | no | yes |
+| `screenshot` | `tabId?` | no | no | yes |
+| `switch_tab` | `tabId` | no | no | yes |
+| `scroll` | `direction` | no | no | yes |
+| `open_tab` | `url?` | yes | no | no |
+| `navigate` | `url` | yes | no | no |
+| `go_back` | `tabId?` | yes | no | no |
+| `close_tab` | `tabId?` | yes | yes | no |
+| `click` | `ref` | yes | if the label looks risky or is missing | no |
+| `type` | `ref`, `text`, `submit?` | yes | if `submit` | no |
+| `select_option` | `ref`, `option` | yes | no | no |
+| `press_key` | `key` | yes | Enter only | no |
+| `run_javascript` | `code` | always | always | no |
+
+`?` means optional. Without `tabId`, the active tab is used.
+
+- `ref` values come from the latest `snapshot`.
+- `snapshot` returns up to 300 elements and 15,000 characters of text.
+- `press_key` accepts Enter, Tab, Escape, Backspace, Delete, the arrow keys,
+  PageUp, PageDown, Home and End.
+
+## Time limits
+| What | Limit |
+|---|---|
+| Answering an approval window | 50 seconds, then denied |
+| Waiting for the browser | 90 seconds |
+| `get_task` waiting for a task | 50 seconds |
+
+## HTTP
+The server listens on `127.0.0.1` only. Every request needs
+`Authorization: Bearer <token>`.
+
+Run a tool (macOS and Linux shell):
+```bash
+curl http://127.0.0.1:8765/call \
+  -H "Authorization: Bearer $(cat ~/.agent-bridge-token)" \
+  -d '{"tool":"list_tabs","args":{}}'
+```
+The reply is `{"result": ...}` or `{"error": "..."}`.
+
+`POST /task` with `{"text":"..."}` queues a task (up to 4000 characters).
+`/next` and `/result` are used by the extension.

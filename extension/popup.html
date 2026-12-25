@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body{width:280px;font:13px system-ui;padding:8px}
+  label{display:block;margin:8px 0}
+  input[type=password],input[type=number],textarea{width:100%;box-sizing:border-box}
+  button{width:100%;padding:6px}
+</style>
+<button id="stop">STOP AGENT</button>
+<p><a href="voice.html" target="_blank">Speak a task</a> &middot; <a href="log.html" target="_blank">Activity log</a></p>
+<label><input type="checkbox" id="enabled"> <b>Agent access ON</b></label>
+<label>Token <input type="password" id="token"></label>
+<label>Port <input type="number" id="port"></label>
+<label><input type="checkbox" id="readOnly"> Read only (look, don't touch)</label>
+<label><input type="checkbox" id="allowJs"> Allow running JavaScript (full power)</label>
+<label>Ask me before
+  <select id="approval">
+    <option value="all">every change (safest)</option>
+    <option value="risky">risky actions only</option>
+    <option value="never">nothing (except JavaScript)</option>
+  </select></label>
+<label><input type="checkbox" id="onlyAllowed"> Only work on allowed sites</label>
+<label>Allowed sites (one per line)
+  <textarea id="allowed" rows="4" placeholder="wikipedia.org"></textarea></label>
+<label>Blocked sites (one per line)
+  <textarea id="blocked" rows="4" placeholder="mybank.com"></textarea></label>
+<button id="save">Save</button>
+<p id="status"></p>
+<script src="defaults.js"></script>
+<script src="popup.js"></script>

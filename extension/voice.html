@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body{font:15px system-ui;margin:20px}button{padding:10px 16px;margin:4px 4px 4px 0}textarea{width:100%;box-sizing:border-box}pre{white-space:pre-wrap;word-break:break-all;background:#eee;padding:8px;max-height:200px;overflow:auto}td{padding:3px 10px 3px 0}</style>
+<title>Speak a task</title>
+<h3>Speak a task</h3>
+<select id="lang"><option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="hi-IN">Hindi</option></select>
+<p><button id="talk">Hold to talk</button> (or hold Space)</p>
+<textarea id="text" rows="6" placeholder="Your words appear here. You can also type."></textarea>
+<button id="send">Send to agent</button><button id="copy">Copy</button>
+<p id="status"></p>
+<p>Speech is turned into text by your browser's speech service, which may send audio to its maker's servers. Don't say passwords.</p>
+<script src="defaults.js"></script>
+<script src="voice.js"></script>

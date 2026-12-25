@@ -1,0 +1,29 @@
+# Security
+
+Agent Bridge lets software act inside your logged-in browser. Treat it with care.
+
+## Protections
+- Off until you turn it on; **STOP AGENT** turns it off.
+- By default it asks before every change and works only on allowed sites.
+- The server listens on `127.0.0.1`, requires a secret token, checks the Host
+  header and refuses requests from web pages.
+- Only http and https pages can be controlled, so the agent cannot click the
+  extension's own approval window through these tools.
+- The log keeps the last 200 actions without typed text or code.
+
+## Known risks
+- The agent reads allowed pages **without asking**, using your logins.
+- A web page can contain text that tries to trick your agent.
+- "Risky actions only" guesses from English button names and can miss one.
+- Approved JavaScript can reach any site the page can.
+- The token is stored unencrypted on your computer. Never share it.
+- There has been no independent security review.
+
+## Advice
+Use a separate browser profile. Keep banking and email off the allowed list.
+Keep approvals on "every change".
+
+## Reporting a problem
+Use GitHub's private vulnerability reporting on the repository's Security tab if
+it is enabled. Otherwise open an issue asking for a private contact, without
+details of the flaw.
