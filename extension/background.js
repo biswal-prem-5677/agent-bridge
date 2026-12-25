@@ -117,7 +117,7 @@ async function waitForLoad(tabId) {
 // Runs inside the web page. Also looks inside shadow DOM.
 function readPage() {
   const map = (window.__agentRefs = {});
-  const selector = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=checkbox],[role=menuitem],[role=option],[contenteditable=""],[contenteditable=true],[onclick]';
+  const selector = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=checkbox],[role=menuitem],[role=option],[contenteditable=""],[contenteditable=true],[onclick],[draggable=true],[ondrop],[ondragover],[data-dropzone],[aria-dropeffect]';
   const elements = [];
   const shadowText = [];
   let n = 0;
@@ -239,13 +239,66 @@ const KEYS = {
   PageUp: [33], PageDown: [34], Home: [36], End: [35]
 };
 
-async function pressKey(tabId, key) {
-  if (!KEYS[key]) throw new Error("Supported keys: " + Object.keys(KEYS).join(", "));
-  const [code, text] = KEYS[key];
-  const base = { key, code: key, windowsVirtualKeyCode: code };
-  await cdp(tabId, "Input.dispatchKeyEvent", { ...base, type: text ? "keyDown" : "rawKeyDown", text });
+const MODIFIERS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
+const EDIT_COMMANDS = { a: "selectAll", z: "undo", y: "redo" };
+
+// "Enter", "a", "Control+A" or "Control+Shift+K". Sent to the page, not to the browser's own menus.
+function parseKey(input) {
+  const parts = String(input).split("+");
+  const name = parts.pop();
+  let modifiers = 0;
+  for (const part of parts) {
+    if (!Object.hasOwn(MODIFIERS, part)) throw new Error("Modifiers are Alt, Control, Meta and Shift");
+    modifiers |= MODIFIERS[part];
+  }
+  if (Object.hasOwn(KEYS, name)) {
+    const [vk, text] = KEYS[name];
+    return { key: name, code: name, vk, text: modifiers & 7 ? undefined : text, modifiers };
+  }
+  if (!/^[a-z0-9]$/i.test(name))
+    throw new Error("Use a letter, a digit or one of: " + Object.keys(KEYS).join(", "));
+  const upper = name.toUpperCase();
+  const key = modifiers & 8 ? upper : name.toLowerCase();
+  return { key, code: (/\d/.test(name) ? "Digit" : "Key") + upper, vk: upper.charCodeAt(0),
+    text: modifiers & 7 ? undefined : key, modifiers };
+}
+
+async function pressKey(tabId, input) {
+  const { key, code, vk, text, modifiers } = parseKey(input);
+  const base = { key, code, modifiers, windowsVirtualKeyCode: vk };
+  const command = modifiers & 6 && EDIT_COMMANDS[key.toLowerCase()];
+  await cdp(tabId, "Input.dispatchKeyEvent", {
+    ...base, type: text ? "keyDown" : "rawKeyDown", text, commands: command ? [command] : [] });
   await cdp(tabId, "Input.dispatchKeyEvent", { ...base, type: "keyUp" });
 }
+
+// Runs inside the web page. Works out where a drag ends, and does HTML5 drags itself.
+function drag(ref, toRef, dx, dy, perform) {
+  const map = window.__agentRefs || {};
+  const from = map[ref], to = toRef ? map[toRef] : null;
+  if (!from?.isConnected || (toRef && !to?.isConnected)) return { error: "Element not found. Take a new snapshot." };
+  from.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+  const middle = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const [x, y] = middle(from);
+  const [tx, ty] = to ? middle(to) : [x + dx, y + dy];
+  if (tx < 0 || ty < 0 || tx >= innerWidth || ty >= innerHeight)
+    return { error: "The drop position is outside the visible page" };
+  const html5 = from.draggable === true;
+  if (perform && html5) {
+    const target = to || document.elementFromPoint(tx, ty);
+    const dataTransfer = new DataTransfer();
+    const fire = (el, type, cx, cy) => el.dispatchEvent(new DragEvent(type,
+      { bubbles: true, cancelable: true, composed: true, dataTransfer, clientX: cx, clientY: cy }));
+    if (fire(from, "dragstart", x, y)) {
+      fire(target, "dragenter", tx, ty);
+      if (!fire(target, "dragover", tx, ty)) fire(target, "drop", tx, ty);
+      fire(from, "dragend", tx, ty);
+    }
+  }
+  const label = (el) => (el?.getAttribute("aria-label") || el?.innerText || el?.id || "").trim().slice(0, 80);
+  return { x, y, tx, ty, html5, from: label(from), to: to ? label(to) : `${dx}, ${dy} pixels away` };
+}
+
 
 const RISKY = /pay|buy|order|purchase|checkout|send|delete|remove|submit|confirm|publish|post|transfer|share|sign|accept|unsubscribe|cancel/i;
 const approvals = new Map(); // id -> {info, finish}
@@ -439,7 +492,26 @@ async function run(tool, a) {
       unwrap(await inPage(id, setFile, [local, a.file, a.data], frameId));
       return "file added";
     }
-    case "press_key": await ask(a.key === "Enter", "Press a key", a.key); await pressKey(id, a.key); await waitForLoad(id); return "pressed";
+    case "drag": {
+      const from = parseRef(a.ref), to = a.toRef ? parseRef(a.toRef) : null;
+      if (from.frameId || to?.frameId) throw new Error("Dragging inside embedded frames is not supported");
+      const args = [from.local, to?.local || null, Number(a.dx) || 0, Number(a.dy) || 0];
+      const plan = unwrap(await inPage(id, drag, [...args, false]));
+      await ask(true, "Drag and drop", `${plan.from || "(no label)"}\nto: ${plan.to || "(no label)"}`);
+      const p = unwrap(await inPage(id, drag, [...args, true]));
+      if (p.from !== plan.from || p.to !== plan.to) throw new Error("The page changed. Take a new snapshot.");
+      if (!p.html5) {
+        const mouse = (type, x, y, buttons) =>
+          cdp(id, "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
+        await mouse("mouseMoved", p.x, p.y, 0);
+        await mouse("mousePressed", p.x, p.y, 1);
+        for (let i = 1; i <= 10; i++)
+          await mouse("mouseMoved", p.x + (p.tx - p.x) * i / 10, p.y + (p.ty - p.y) * i / 10, 1);
+        await mouse("mouseReleased", p.tx, p.ty, 0);
+      }
+      return "dragged";
+    }
+    case "press_key": parseKey(a.key); await ask(/Enter$|\+/.test(a.key), "Press a key", a.key); await pressKey(id, a.key); await waitForLoad(id); return "pressed";
     case "scroll":
       await inPage(id, (dy) => window.scrollBy(0, dy), [a.direction === "up" ? -700 : 700]);
       return "scrolled";

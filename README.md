@@ -17,6 +17,7 @@ decide what it may touch.
 - **Allowed and blocked sites**, read-only mode and a Stop button
 - **Activity log** that leaves out typed text and code
 - **Frames, shadow DOM, uploads and downloads**
+- **Drag and drop and keyboard shortcuts**
 - **Voice tasks**: speak, check the text, send it to your agent
 
 ## How it works
@@ -56,8 +57,7 @@ In development. Tested in Chromium with scripted commands. Not yet tested with a
 live AI agent, a real microphone, Chrome, Edge or Brave. No independent security
 review. Read [Security](SECURITY.md) before using it on accounts that matter.
 
-**Not supported yet:** Firefox, Safari, phone browsers, drag and drop, keyboard
-shortcuts.
+**Not supported yet:** Firefox, Safari and phone browsers.
 
 ## Project layout
 ```

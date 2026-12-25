@@ -1,0 +1,29 @@
+<!doctype html>
+<title>Test page</title>
+<input aria-label="Name" id="n">
+<input type="password" value="hunter2">
+<select aria-label="Size" id="s"><option>A</option><option>B</option></select>
+<button id="go">Go</button>
+<div id="open"></div><div id="closed"></div>
+<div draggable="true" id="card" aria-label="Card" style="width:80px;height:30px;background:#ddd">Card</div>
+<div data-dropzone aria-label="Bin" id="bin" style="width:120px;height:40px;background:#eee">Bin</div>
+<div aria-label="Knob" aria-dropeffect="move" id="knob" style="width:30px;height:30px;background:#99f"></div>
+<input type="file" aria-label="Doc" id="f" style="display:none">
+<iframe src="http://localhost:8123/frame.html" width="500" height="120"></iframe>
+<p id="o"></p>
+<script>
+const log = (t) => (o.textContent += " " + t);
+go.onclick = (e) => e.isTrusted && log(`Hi ${n.value} ${s.value}`);
+for (const mode of ["open", "closed"]) {
+  const root = document.getElementById(mode).attachShadow({ mode });
+  root.innerHTML = `<button>${mode}Btn</button>`;
+  root.firstChild.onclick = () => log("clicked-" + mode);
+}
+card.ondragstart = (e) => e.dataTransfer.setData("text/plain", "card");
+bin.ondragover = (e) => e.preventDefault();
+bin.ondrop = (e) => log("dropped-" + e.dataTransfer.getData("text/plain"));
+let start = null;
+knob.onmousedown = (e) => (start = e.clientX);
+addEventListener("mouseup", (e) => { if (start !== null) log("slid-" + Math.round(e.clientX - start)); start = null; });
+f.onchange = async () => log(`file:${f.files[0].name}:${await f.files[0].text()}`);
+</script>

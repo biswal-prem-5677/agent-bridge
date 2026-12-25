@@ -18,7 +18,8 @@
 | `click` | `ref` | yes | if the label looks risky or is missing | no |
 | `type` | `ref`, `text`, `submit?` | yes | if `submit` | no |
 | `select_option` | `ref`, `option` | yes | no | no |
-| `press_key` | `key` | yes | Enter only | no |
+| `press_key` | `key` | yes | Enter and shortcuts | no |
+| `drag` | `ref`, `toRef?` or `dx?`, `dy?` | yes | yes | no |
 | `run_javascript` | `code` | always | always | no |
 | `list_upload_files` | none | no | no | yes |
 | `upload_file` | `ref`, `file` | always | always | no |
@@ -29,8 +30,10 @@
 
 - `ref` values come from the latest `snapshot`.
 - `snapshot` returns up to 300 elements and 15,000 characters of text.
-- `press_key` accepts Enter, Tab, Escape, Backspace, Delete, the arrow keys,
-  PageUp, PageDown, Home and End.
+- `press_key` accepts letters, digits, Enter, Tab, Escape, Backspace, Delete,
+  arrows, PageUp, PageDown, Home and End, with `Alt+`, `Control+`, `Meta+` or
+  `Shift+`. Shortcuts go to the page, not to the browser's menus.
+- `drag` works in the main page, not inside embedded frames.
 
 ## Frames and shadow DOM
 - `snapshot` reads inside shadow DOM, open or closed.
