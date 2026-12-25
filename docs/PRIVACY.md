@@ -2,6 +2,10 @@
 
 Agent Bridge has no accounts, analytics or servers of its own.
 
+With the **built-in agent**, your task and the pages it reads are sent from your
+browser to the AI provider you set up. Your API key is stored unencrypted in the
+browser and sent only to the server address you save.
+
 | Data | Where it goes |
 |---|---|
 | Page text, elements, screenshots | From your browser to the server on your computer, then to **the AI agent you connected**. Your agent may send it to its provider. |

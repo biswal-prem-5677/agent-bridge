@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Agent Bridge</title>
+<link rel="stylesheet" href="ui.css">
+<body class="page">
+<header><img src="icons/icon48.png" alt=""><h1>Give me a task</h1></header>
+<div id="feed" aria-live="polite"></div>
+<textarea id="task" rows="4" placeholder="Example: find the weather page for Jaipur on this site"></textarea>
+<button id="run" class="primary">Run</button><button id="stop" class="danger" disabled>Stop</button><button id="talk">Hold to talk</button>
+<button id="allow">Allow this site</button>
+<p id="status" class="muted" role="status"></p>
+<details id="model-settings"><summary>AI model settings</summary>
+  <label>Provider <select id="provider">
+    <option value="anthropic">Anthropic</option>
+    <option value="openai">OpenAI</option>
+    <option value="gemini">Google Gemini</option>
+    <option value="custom">Other (OpenAI-compatible)</option>
+  </select></label>
+  <label>Server address <input type="text" id="base"></label>
+  <label>Model name <input type="text" id="model" placeholder="Copy it from your provider's model list"></label>
+  <label>API key <input type="password" id="key" autocomplete="off"></label>
+  <button id="saveModel">Save</button>
+  <p class="muted">The pages the agent reads are sent to this provider, which may charge you. The key is stored unencrypted in this browser.</p>
+</details>
+<script src="defaults.js"></script>
+<script src="llm.js"></script>
+<script src="agent.js"></script>

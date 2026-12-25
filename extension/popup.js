@@ -26,7 +26,7 @@ $("stop").onclick = async () => {
 async function showConnection() {
   const s = await chrome.storage.local.get(defaults);
   let text = "Off", state = "";
-  if (s.enabled && !s.token) [text, state] = ["Add your token below", "bad"];
+  if (s.enabled && !s.token) [text, state] = ["On. Built-in agent ready to use", "ok"];
   else if (s.enabled) {
     try {
       const res = await fetch(`http://127.0.0.1:${s.port}/ping`, { headers: { Authorization: `Bearer ${s.token}` } });
@@ -49,4 +49,14 @@ $("allowSite").onclick = async () => {
   $("allowed").value = [...list].join("\n");
   await chrome.storage.local.set({ allowed: $("allowed").value });
   $("status").textContent = `${url.hostname} is now allowed.`;
+};
+
+$("openAgent").onclick = async () => {
+  try {
+    const { id } = await chrome.windows.getCurrent();
+    await chrome.sidePanel.open({ windowId: id });
+    window.close();
+  } catch {
+    chrome.tabs.create({ url: "agent.html" }); // browsers without a side panel
+  }
 };

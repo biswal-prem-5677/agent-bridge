@@ -395,6 +395,14 @@ async function approve(s, risky, info) {
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(""))) return;
+  if (sender.url.startsWith(chrome.runtime.getURL("agent.html"))) {
+    if (msg.type === "tool") {
+      logged(msg.tool, msg.args || {}).then((result) => reply({ result }),
+        (e) => reply({ error: String(e.message || e) }));
+      return true; // the reply comes later
+    }
+    if (msg.type === "task-done") detachAll();
+  }
   if (msg.type === "approval-info") reply(approvals.get(msg.id)?.info || null);
   if (msg.type === "approval-answer") approvals.get(msg.id)?.finish(msg.ok === true);
 });

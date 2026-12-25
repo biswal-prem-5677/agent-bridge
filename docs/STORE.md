@@ -10,9 +10,10 @@ You need a Chrome Web Store developer account (one-time registration fee).
 
 **Summary:** Let your own AI agent use your browser, with your permission.
 
-**Description:** Connects an AI agent on your computer to your browser. You
-choose the sites, approve changes, and can stop it at any time. Requires the
-companion server from the project's GitHub page.
+**Description:** Give tasks to the built-in agent using your own AI API key, or connect an agent on
+your computer. You
+choose the sites, approve changes, and can stop it at any time. Connecting your own
+agent requires the companion server from the project's GitHub page.
 
 **Permission reasons**
 
@@ -21,6 +22,7 @@ companion server from the project's GitHub page.
 | `debugger` | Send real clicks and key presses, take screenshots |
 | `scripting`, all sites | Read and act on pages you allow |
 | `tabs` | List, open, switch and close tabs |
+| `sidePanel` | The task panel |
 | `downloads` | Downloads you approve |
 | `storage`, `alarms` | Settings, log, reconnecting |
 

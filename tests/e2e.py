@@ -3,7 +3,7 @@
 
 Needs: pip install playwright && playwright install chromium
 """
-import functools, http.server, json, os, subprocess, sys, tempfile, threading
+import atexit, functools, http.server, json, os, subprocess, sys, tempfile, threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -27,6 +27,60 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 web = http.server.ThreadingHTTPServer(("127.0.0.1", WEB), functools.partial(Quiet, directory=str(ROOT / "tests" / "site")))
 threading.Thread(target=web.serve_forever, daemon=True).start()
 
+LLM = 8124
+
+
+class FakeModel(http.server.BaseHTTPRequestHandler):
+    """Plays a fixed script: open the page, read it, type, click, read, answer."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.end_headers()
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        anthropic = self.path == "/v1/messages"
+        if anthropic:
+            results = [c["content"] for m in body["messages"] if isinstance(m["content"], list)
+                       for c in m["content"] if c["type"] == "tool_result"]
+        else:
+            results = [m["content"] for m in body["messages"] if m["role"] == "tool"]
+        step = len(results)
+        ref = {}
+        if step >= 2:
+            ref = {e["label"]: e["ref"] for e in json.loads(results[1])["elements"]}
+        script = [
+            lambda: ("open_tab", {"url": f"http://127.0.0.1:{WEB}/index.html"}),
+            lambda: ("snapshot", {}),
+            lambda: ("type", {"ref": ref["Name"], "text": "Agent"}),
+            lambda: ("click", {"ref": ref["Go"]}),
+            lambda: ("snapshot", {}),
+        ]
+        if step < len(script):
+            name, args = script[step]()
+            if anthropic:
+                out = {"content": [{"type": "tool_use", "id": f"t{step}", "name": name, "input": args}]}
+            else:
+                out = {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [
+                    {"id": f"t{step}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}}]}
+        else:
+            text = "Page says: " + ("Hi Agent" if "Hi Agent" in results[-1] else results[-1][:200])
+            out = ({"content": [{"type": "text", "text": text}]} if anthropic
+                   else {"choices": [{"message": {"role": "assistant", "content": text}}]})
+        data = json.dumps(out).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+model = http.server.ThreadingHTTPServer(("127.0.0.1", LLM), FakeModel)
+threading.Thread(target=model.serve_forever, daemon=True).start()
+
 home = tempfile.mkdtemp()
 uploads = Path(home, "AgentBridge", "uploads")
 uploads.mkdir(parents=True)
@@ -34,6 +88,7 @@ uploads.mkdir(parents=True)
 server = subprocess.Popen(["node", str(ROOT / "server" / "server.js")], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, env={**os.environ, "HOME": home, "USERPROFILE": home}, text=True)
 count = 0
+atexit.register(server.kill)  # never leave a server holding the port
 
 
 def rpc(method, params):
@@ -154,6 +209,22 @@ with sync_playwright() as pw:
     config(blocked="")
     blank = json.loads(call("open_tab")[1])["tabId"]
     check("blank page cannot be read", call("snapshot", tabId=blank)[0])
+
+    # Built-in agent, driven by a pretend AI service speaking each provider's format.
+    for provider in ["anthropic", "openai"]:
+        config(enabled=True, approval="never",
+               llm={"provider": provider, "base": f"http://127.0.0.1:{LLM}", "model": "test", "key": "k"})
+        panel = context.new_page()
+        panel.goto(worker.url.replace("background.js", "agent.html"))
+        panel.fill("#task", "type a name and press Go")
+        panel.click("#run")
+        try:
+            panel.wait_for_selector("#status:text-is('Done.')", timeout=20000)
+        except Exception:
+            print("panel status:", panel.inner_text("#status"))
+        feed = panel.inner_text("#feed")
+        check(f"built-in agent ({provider})", "Page says: Hi Agent" in feed, feed)
+        panel.close()
 
     config(enabled=False)
     context.close()

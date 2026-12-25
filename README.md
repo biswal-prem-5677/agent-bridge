@@ -13,6 +13,8 @@ an AI agent open tabs, read pages, click and type in your own browser, while you
 decide what it may touch.
 
 ## Features
+- **Built-in agent:** type or speak a task in the side panel (bring your own AI
+  API key). No Node.js needed for this
 - **Works with any MCP client**, or anything on your computer that can send HTTP
 - **Approval windows** before changes
 - **Allowed and blocked sites**, read-only mode and a Stop button
@@ -31,11 +33,20 @@ flowchart LR
 ```
 
 ## Screenshots
+<p align="center"><img src="assets/agent.png" width="260" alt="Task panel"></p>
+
 | Settings | Approval (sample) | Voice task |
 |---|---|---|
 | <img src="assets/settings.png" width="230" alt="Settings popup"> | <img src="assets/approval.png" width="260" alt="Approval window"> | <img src="assets/voice.png" width="260" alt="Voice task page"> |
 
-## Quick start
+## Quick start (built-in agent)
+1. Load the `extension` folder (see the [setup guide](docs/SETUP.md)).
+2. Click the icon, turn **Agent access ON**, Save.
+3. Open a website, click **Give a task**, set up your AI model and press
+   **Allow this site**.
+4. Type or speak your task and press **Run**.
+
+## Quick start (your own agent, over MCP)
 ```bash
 git clone https://github.com/biswal-prem-5677/agent-bridge.git
 cd agent-bridge

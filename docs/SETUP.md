@@ -1,5 +1,18 @@
 # Setup
 
+## Built-in agent (easiest)
+1. Load the extension (step 2 below).
+2. Click its icon, turn **Agent access ON** and Save.
+3. Open a website, click the icon again and press **Give a task**.
+4. Under **AI model settings**, choose your provider, copy the exact model name
+   from the provider's model list, paste your API key and Save.
+5. Press **Allow this site**, type your task and press **Run**.
+
+Providers usually charge per use. Uploads and JavaScript are only available to
+MCP agents.
+
+The rest of this page is for connecting your own agent.
+
 ## You need
 - A desktop Chromium browser (Chrome, Edge, Brave or Chromium)
 - Node.js 18 or newer
