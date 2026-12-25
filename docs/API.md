@@ -20,6 +20,10 @@
 | `select_option` | `ref`, `option` | yes | no | no |
 | `press_key` | `key` | yes | Enter only | no |
 | `run_javascript` | `code` | always | always | no |
+| `list_upload_files` | none | no | no | yes |
+| `upload_file` | `ref`, `file` | always | always | no |
+| `download` | `url` | always | always | no |
+| `list_downloads` | none | no | no | yes |
 
 `?` means optional. Without `tabId`, the active tab is used.
 
@@ -27,6 +31,17 @@
 - `snapshot` returns up to 300 elements and 15,000 characters of text.
 - `press_key` accepts Enter, Tab, Escape, Backspace, Delete, the arrow keys,
   PageUp, PageDown, Home and End.
+
+## Frames and shadow DOM
+- `snapshot` reads inside shadow DOM, open or closed.
+- Embedded frames appear under `frames`, with refs like `f12-e3`. Frames from
+  sites that are not allowed are left out. Up to 10 frames are included.
+- Clicks and typing inside frames use script events, which a few sites ignore.
+
+## Files
+- Put files in `AgentBridge/uploads` in your home folder. The agent can upload
+  only those, up to 10 MB each.
+- `download` saves to the browser's download folder.
 
 ## Time limits
 | What | Limit |

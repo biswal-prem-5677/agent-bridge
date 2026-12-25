@@ -9,12 +9,16 @@ Agent Bridge lets software act inside your logged-in browser. Treat it with care
   header and refuses requests from web pages.
 - Only http and https pages can be controlled, so the agent cannot click the
   extension's own approval window through these tools.
+- Uploads are limited to files in `AgentBridge/uploads`, and every upload and
+  download needs approval.
 - The log keeps the last 200 actions without typed text or code.
 
 ## Known risks
 - The agent reads allowed pages **without asking**, using your logins.
 - A web page can contain text that tries to trick your agent.
 - "Risky actions only" guesses from English button names and can miss one.
+- Screenshots show the whole visible page, including embedded frames from sites
+  that are not on your list.
 - Approved JavaScript can reach any site the page can.
 - The token is stored unencrypted on your computer. Never share it.
 - There has been no independent security review.

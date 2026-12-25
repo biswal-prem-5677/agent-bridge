@@ -73,9 +73,37 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   if (reason === "canceled_by_user") chrome.storage.local.set({ enabled: false });
 });
 
-async function inPage(tabId, func, args = []) {
-  const [out] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
+async function inPage(tabId, func, args = [], frameId = 0) {
+  const [out] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, func, args });
   return out.result;
+}
+
+// "e3" is in the page itself, "f12-e3" is inside embedded frame 12.
+function parseRef(ref) {
+  const m = /^(?:f(\d+)-)?(e\d+)$/.exec(ref || "");
+  if (!m) throw new Error("Bad ref. Take a new snapshot.");
+  return { frameId: Number(m[1] || 0), local: m[2] };
+}
+
+// Reads the page and its frames. Frames from sites that are not allowed are left out.
+async function snapshot(tabId, s) {
+  const results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: readPage });
+  results.sort((a, b) => a.frameId - b.frameId);
+  let page;
+  const frames = [];
+  for (const { frameId, result } of results) {
+    if (!result) continue;
+    if (frameId === 0) { page = result; continue; }
+    const { origin, ...frame } = result;
+    if (!/^https?:/.test(origin) || isBlocked(origin, s)) continue;
+    frame.elements = frame.elements.map((e) => ({ ...e, ref: `f${frameId}-${e.ref}` }));
+    frame.text = frame.text.slice(0, 5000);
+    frames.push(frame);
+    if (frames.length >= 10) break;
+  }
+  if (!page) throw new Error("Could not read the page");
+  delete page.origin;
+  return frames.length ? { ...page, frames } : page;
 }
 
 async function waitForLoad(tabId) {
@@ -86,15 +114,17 @@ async function waitForLoad(tabId) {
   }
 }
 
-// Runs inside the web page.
+// Runs inside the web page. Also looks inside shadow DOM.
 function readPage() {
   const map = (window.__agentRefs = {});
   const selector = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=checkbox],[role=menuitem],[role=option],[contenteditable=""],[contenteditable=true],[onclick]';
   const elements = [];
+  const shadowText = [];
   let n = 0;
-  for (const el of document.querySelectorAll(selector)) {
+  function add(el) {
     const r = el.getBoundingClientRect();
-    if (!r.width || !r.height || getComputedStyle(el).visibility === "hidden") continue;
+    const isFile = el.type === "file"; // often hidden behind a styled button
+    if (!isFile && (!r.width || !r.height || getComputedStyle(el).visibility === "hidden")) return;
     const ref = "e" + ++n;
     map[ref] = el;
     const secret = el.type === "password";
@@ -106,9 +136,21 @@ function readPage() {
     if (el.checked) item.checked = true;
     if (el.tagName === "SELECT") item.options = [...el.options].slice(0, 50).map((o) => o.text);
     elements.push(item);
-    if (n >= 300) break;
   }
-  return { url: location.href, title: document.title, text: (document.body?.innerText || "").slice(0, 15000), elements };
+  function walk(root) {
+    for (const el of root.querySelectorAll("*")) {
+      if (n >= 300) return;
+      if (el.matches(selector)) add(el);
+      const shadow = el instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(el);
+      if (!shadow) continue;
+      for (const child of shadow.children)
+        if (!/^(STYLE|SCRIPT)$/.test(child.tagName) && child.innerText) shadowText.push(child.innerText);
+      walk(shadow);
+    }
+  }
+  walk(document);
+  const text = [document.body?.innerText || "", ...shadowText].join("\n").slice(0, 15000);
+  return { url: location.href, origin: self.origin, title: document.title, text, elements };
 }
 
 // Runs inside the web page.
@@ -116,13 +158,15 @@ function locate(ref) {
   const el = window.__agentRefs?.[ref];
   if (!el?.isConnected) return { error: "Element not found. Take a new snapshot." };
   el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+  const kind = el.type === "file" ? "file" : "";
   const r = el.getBoundingClientRect();
   const x = r.left + r.width / 2, y = r.top + r.height / 2;
   const top = el.getRootNode().elementFromPoint(x, y);
-  if (top && !el.contains(top) && !top.contains(el) && !top.closest("label")?.contains(el))
+  if (!kind && top && !el.contains(top) && !top.contains(el) && !top.closest("label")?.contains(el))
     return { error: "Element is covered by something else (popup or banner?)" };
   const label = el.getAttribute("aria-label") || el.innerText || el.value || el.title || el.name || "";
-  return { x, y, label: el.type === "password" ? "password field" : label.trim().slice(0, 120) };
+  return { x, y, kind, origin: self.origin,
+    label: el.type === "password" ? "password field" : label.trim().slice(0, 120) };
 }
 
 // Runs inside the web page.
@@ -133,6 +177,45 @@ function prepareField(ref) {
   if (el.isContentEditable) getSelection().selectAllChildren(el);
   else if (el.select) el.select();
   else return { error: "This element does not accept text" };
+  return {};
+}
+
+// Used inside frames, where real mouse positions are not available.
+function frameClick(ref) {
+  const el = window.__agentRefs?.[ref];
+  if (!el?.isConnected) return { error: "Element not found. Take a new snapshot." };
+  el.focus();
+  el.click();
+  return {};
+}
+
+function frameType(ref, text, submit) {
+  const el = window.__agentRefs?.[ref];
+  if (!el?.isConnected) return { error: "Element not found. Take a new snapshot." };
+  el.focus();
+  if (el.isContentEditable) {
+    getSelection().selectAllChildren(el);
+    document.execCommand(text ? "insertText" : "delete", false, text);
+  } else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    const proto = el instanceof HTMLInputElement ? HTMLInputElement : HTMLTextAreaElement;
+    Object.getOwnPropertyDescriptor(proto.prototype, "value").set.call(el, text);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  } else return { error: "This element does not accept text" };
+  if (submit) el.form?.requestSubmit();
+  return {};
+}
+
+// Runs inside the web page: puts a file into a file input.
+function setFile(ref, name, data) {
+  const el = window.__agentRefs?.[ref];
+  if (!el?.isConnected || el.type !== "file") return { error: "Not a file input. Take a new snapshot." };
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([bytes], name));
+  el.files = transfer.files;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
   return {};
 }
 
@@ -169,8 +252,10 @@ const approvals = new Map(); // id -> {info, finish}
 
 // Shows a window with Allow / Deny. No answer within 50 seconds means Deny.
 async function approve(s, risky, info) {
-  if (s.approval === "never" && !info.code) return;
-  if (s.approval === "risky" && !risky) return;
+  if (!info.always && !info.code) {
+    if (s.approval === "never") return;
+    if (s.approval === "risky" && !risky) return;
+  }
   const id = crypto.randomUUID();
   let windowId;
   const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
@@ -231,13 +316,26 @@ async function logged(tool, a) {
 async function run(tool, a) {
   const s = await settings();
   if (!s.enabled) throw new Error("Agent access is turned off");
-  if (s.readOnly && !["list_tabs", "snapshot", "screenshot", "switch_tab", "scroll"].includes(tool))
+  if (s.readOnly && !["list_tabs", "snapshot", "screenshot", "switch_tab", "scroll", "list_downloads"].includes(tool))
     throw new Error("Read-only mode is on");
 
   if (tool === "list_tabs") {
     return (await chrome.tabs.query({})).map((t) => isBlocked(t.url, s)
       ? { tabId: t.id, title: "(blocked)" }
       : { tabId: t.id, title: t.title, url: t.url, active: t.active });
+  }
+  if (tool === "list_downloads") {
+    const { downloads = [] } = await chrome.storage.session.get("downloads");
+    const found = await Promise.all(downloads.map((id) => chrome.downloads.search({ id })));
+    return found.flat().map((d) => ({ id: d.id, file: d.filename.split(/[\\/]/).pop(), state: d.state, bytes: d.bytesReceived }));
+  }
+  if (tool === "download") {
+    checkUrl(a.url, s);
+    await approve(s, true, { action: "Download a file", target: a.url, always: true });
+    const id = await chrome.downloads.download({ url: a.url, conflictAction: "uniquify" });
+    const { downloads = [] } = await chrome.storage.session.get("downloads");
+    await chrome.storage.session.set({ downloads: [...downloads, id].slice(-50) });
+    return { downloadId: id };
   }
   if (tool === "open_tab") {
     const url = a.url || "about:blank";
@@ -252,8 +350,8 @@ async function run(tool, a) {
   const id = tab.id;
   const site = tab.url || tab.pendingUrl;
   // Ask the person, then make sure the tab did not move while they were deciding.
-  const ask = async (risky, action, target, code) => {
-    await approve(s, risky, { action, target, site, code });
+  const ask = async (risky, action, target, code, extra = {}) => {
+    await approve(s, risky, { action, target, site, code, ...extra });
     const now = await chrome.tabs.get(id);
     if ((now.url || now.pendingUrl) !== site) throw new Error("The page changed. Take a new snapshot.");
   };
@@ -263,6 +361,20 @@ async function run(tool, a) {
     return "closed";
   }
   await chrome.tabs.update(id, { active: true });
+
+  const find = async () => {
+    const { frameId, local } = parseRef(a.ref);
+    const el = unwrap(await inPage(id, locate, [local], frameId));
+    if (frameId && (!/^https?:/.test(el.origin) || isBlocked(el.origin, s)))
+      throw new Error("This frame's site is not allowed by the user's settings");
+    return { ...el, frameId, local, where: frameId ? `\nIn frame: ${el.origin}` : "" };
+  };
+  const unchanged = async (first) => {
+    const el = await find();
+    if (el.label !== first.label || el.origin !== first.origin)
+      throw new Error("The element changed. Take a new snapshot.");
+    return el;
+  };
 
   switch (tool) {
     case "switch_tab": return "switched";
@@ -277,35 +389,56 @@ async function run(tool, a) {
       await chrome.tabs.goBack(id);
       await waitForLoad(id);
       return "went back";
-    case "snapshot": return inPage(id, readPage);
+    case "snapshot": return snapshot(id, s);
     case "screenshot": {
       const shot = await cdp(id, "Page.captureScreenshot", { format: "jpeg", quality: 70 });
       return { image: shot.data };
     }
     case "click": {
-      const first = unwrap(await inPage(id, locate, [a.ref]));
-      await ask(!first.label || RISKY.test(first.label), "Click", first.label || "(no label)");
-      const { x, y, label } = unwrap(await inPage(id, locate, [a.ref]));
-      if (label !== first.label) throw new Error("The element changed. Take a new snapshot.");
-      const base = { x, y, button: "left", clickCount: 1 };
-      await cdp(id, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-      await cdp(id, "Input.dispatchMouseEvent", { ...base, type: "mousePressed" });
-      await cdp(id, "Input.dispatchMouseEvent", { ...base, type: "mouseReleased" });
+      const first = await find();
+      if (first.kind === "file") throw new Error("This is a file input. Use upload_file.");
+      await ask(!first.label || RISKY.test(first.label), "Click", (first.label || "(no label)") + first.where);
+      const { x, y, frameId, local } = await unchanged(first);
+      if (frameId) unwrap(await inPage(id, frameClick, [local], frameId));
+      else {
+        const base = { x, y, button: "left", clickCount: 1 };
+        await cdp(id, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+        await cdp(id, "Input.dispatchMouseEvent", { ...base, type: "mousePressed" });
+        await cdp(id, "Input.dispatchMouseEvent", { ...base, type: "mouseReleased" });
+      }
       await waitForLoad(id);
       return "clicked";
     }
-    case "type":
-    {
-      const field = unwrap(await inPage(id, locate, [a.ref]));
+    case "type": {
+      const first = await find();
       await ask(!!a.submit, a.submit ? "Type and press Enter" : "Type",
-        `Into: ${field.label || "(no label)"}\nText: ${a.text}`);
-      unwrap(await inPage(id, prepareField, [a.ref]));
-      if (a.text) await cdp(id, "Input.insertText", { text: a.text });
-      else await pressKey(id, "Delete");
-      if (a.submit) { await pressKey(id, "Enter"); await waitForLoad(id); }
+        `Into: ${first.label || "(no label)"}\nText: ${a.text}${first.where}`);
+      const { frameId, local } = await unchanged(first);
+      if (frameId) unwrap(await inPage(id, frameType, [local, String(a.text), !!a.submit], frameId));
+      else {
+        unwrap(await inPage(id, prepareField, [local]));
+        if (a.text) await cdp(id, "Input.insertText", { text: a.text });
+        else await pressKey(id, "Delete");
+        if (a.submit) await pressKey(id, "Enter");
+      }
+      if (a.submit) await waitForLoad(id);
       return "typed";
     }
-    case "select_option": await ask(false, "Choose from dropdown", a.option); unwrap(await inPage(id, choose, [a.ref, a.option])); return "selected";
+    case "select_option": {
+      const first = await find();
+      await ask(false, "Choose from dropdown", a.option + first.where);
+      const { frameId, local } = await unchanged(first);
+      unwrap(await inPage(id, choose, [local, a.option], frameId));
+      return "selected";
+    }
+    case "upload_file": {
+      const first = await find();
+      if (first.kind !== "file") throw new Error("Not a file input. Take a new snapshot.");
+      await ask(true, "Upload a file to this site", `File: ${a.file}${first.where}`, undefined, { always: true });
+      const { frameId, local } = await unchanged(first);
+      unwrap(await inPage(id, setFile, [local, a.file, a.data], frameId));
+      return "file added";
+    }
     case "press_key": await ask(a.key === "Enter", "Press a key", a.key); await pressKey(id, a.key); await waitForLoad(id); return "pressed";
     case "scroll":
       await inPage(id, (dy) => window.scrollBy(0, dy), [a.direction === "up" ? -700 : 700]);

@@ -13,6 +13,22 @@ if (!fs.existsSync(TOKEN_FILE))
   fs.writeFileSync(TOKEN_FILE, crypto.randomBytes(24).toString("hex"), { mode: 0o600 });
 const TOKEN = fs.readFileSync(TOKEN_FILE, "utf8").trim();
 
+// The agent may only upload files that the user put in this folder.
+const UPLOADS = path.join(os.homedir(), "AgentBridge", "uploads");
+fs.mkdirSync(UPLOADS, { recursive: true });
+
+function listUploads() {
+  return fs.readdirSync(UPLOADS, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name);
+}
+
+// Exact names from the folder only: no paths and no links that point elsewhere.
+function readUpload(name) {
+  if (!listUploads().includes(name)) throw new Error(`Not in the upload folder: ${UPLOADS}`);
+  const file = path.join(UPLOADS, name);
+  if (fs.statSync(file).size > 10 * 1024 * 1024) throw new Error("File is larger than 10 MB");
+  return fs.readFileSync(file).toString("base64");
+}
+
 const queue = [];          // jobs waiting for the browser
 const pending = new Map(); // id -> {resolve, reject, timer}
 const tasks = [];          // spoken or typed by the user in the extension
@@ -47,6 +63,8 @@ async function call(tool, args) {
     for (let i = 0; i < 100 && !tasks.length; i++) await new Promise((r) => setTimeout(r, 500));
     return tasks.shift() || "No task yet.";
   }
+  if (tool === "list_upload_files") return { folder: UPLOADS, files: listUploads() };
+  if (tool === "upload_file") args = { ...args, data: readUpload(args.file) };
   return new Promise((resolve, reject) => {
     const id = crypto.randomUUID();
     const timer = setTimeout(() => {
@@ -135,6 +153,10 @@ const TOOLS = [
   tool("select_option", "Choose from a dropdown", { ref: str, option: str }, ["ref", "option"]),
   tool("press_key", "Press Enter, Tab, Escape, arrows etc.", { key: str }, ["key"]),
   tool("scroll", "Scroll the page", { direction: { type: "string", enum: ["up", "down"] } }, ["direction"]),
+  tool("list_upload_files", "List files the user has made available for upload"),
+  tool("upload_file", "Put one of those files into a file input (user approves)", { ref: str, file: str }, ["ref", "file"]),
+  tool("download", "Download a file from a URL to the browser's download folder (user approves)", { url: str }, ["url"]),
+  tool("list_downloads", "Status of downloads started with the download tool"),
   tool("run_javascript", "Run JavaScript in the page (user must allow it)", { code: str }, ["code"])
 ];
 
