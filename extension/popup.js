@@ -21,3 +21,32 @@ $("stop").onclick = async () => {
   $("enabled").checked = false;
   $("status").textContent = "Stopped. Agent access is OFF.";
 };
+
+// Shows whether the local server is reachable with the saved token.
+async function showConnection() {
+  const s = await chrome.storage.local.get(defaults);
+  let text = "Off", state = "";
+  if (s.enabled && !s.token) [text, state] = ["Add your token below", "bad"];
+  else if (s.enabled) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${s.port}/ping`, { headers: { Authorization: `Bearer ${s.token}` } });
+      [text, state] = res.ok ? ["Connected", "ok"] : ["Token does not match", "bad"];
+    } catch { [text, state] = ["Start your agent to connect", "bad"]; }
+  }
+  $("connection").textContent = text;
+  $("connection").className = "muted " + state;
+}
+showConnection();
+chrome.storage.onChanged.addListener(showConnection);
+
+$("allowSite").onclick = async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  let url;
+  try { url = new URL(tab.url); } catch {}
+  if (!url || !/^https?:$/.test(url.protocol)) return ($("status").textContent = "This page cannot be allowed.");
+  const { allowed } = await chrome.storage.local.get(defaults);
+  const list = new Set(allowed.split(/\s+/).filter(Boolean)).add(url.hostname);
+  $("allowed").value = [...list].join("\n");
+  await chrome.storage.local.set({ allowed: $("allowed").value });
+  $("status").textContent = `${url.hostname} is now allowed.`;
+};

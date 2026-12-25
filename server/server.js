@@ -111,6 +111,7 @@ const server = http.createServer(async (req, res) => {
       }
       return res.end("{}");
     }
+    if (req.method === "GET" && req.url === "/ping") return res.end("{}");
     if (req.method === "POST" && req.url === "/task") {
       const { text } = await readBody(req);
       if (typeof text !== "string" || !text.trim() || text.length > 4000) return res.writeHead(400).end();

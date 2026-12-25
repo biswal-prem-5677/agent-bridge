@@ -1,6 +1,7 @@
 <p align="center"><img src="assets/banner.svg" alt="Agent Bridge" width="100%"></p>
 
 <p align="center">
+<a href="https://github.com/biswal-prem-5677/agent-bridge/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/biswal-prem-5677/agent-bridge/actions/workflows/test.yml/badge.svg"></a>
 <img alt="Manifest V3" src="https://img.shields.io/badge/extension-Manifest%20V3-253878">
 <img alt="Node 18+" src="https://img.shields.io/badge/node-18%2B-2e7d32">
 <img alt="MCP" src="https://img.shields.io/badge/protocol-MCP-6a4bc4">
@@ -50,6 +51,8 @@ Follow the [setup guide](docs/SETUP.md).
 | [Tools and API](docs/API.md) | Every tool, approvals, HTTP calls |
 | [Architecture](docs/ARCHITECTURE.md) | Components and request flow |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Common problems |
+| [Privacy](docs/PRIVACY.md) | What data goes where |
+| [Store listing](docs/STORE.md) | Publishing the extension |
 | [Security](SECURITY.md) | Protections and known risks |
 
 ## Status
@@ -64,5 +67,6 @@ review. Read [Security](SECURITY.md) before using it on accounts that matter.
 extension/   the browser extension
 server/      local server (MCP + HTTP)
 docs/        guides
+tests/       end-to-end test
 assets/      images used in this page
 ```

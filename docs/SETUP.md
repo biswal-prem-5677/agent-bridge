@@ -19,8 +19,10 @@ Run `node server/server.js` once, then stop it with Ctrl+C. The token is saved
 in `.agent-bridge-token` in your home folder.
 
 ## 4. Configure the extension
-Click its icon, paste the token, add the sites your agent may use (for example
-`wikipedia.org`), tick **Agent access ON** and press **Save**.
+Click its icon. Open **Connection and advanced** and paste the token, add the
+sites your agent may use (for example `wikipedia.org`, or use **Allow this
+site**), tick **Agent access ON** and press **Save**. The top of the popup shows
+**Connected** once your agent is running.
 
 ## 5. Connect your agent
 Add this to your MCP client's configuration, with the full path on your computer:

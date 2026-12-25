@@ -2,6 +2,7 @@
 
 | Problem | What to do |
 |---|---|
+| Popup says "Token does not match" | Copy the token from `.agent-bridge-token` again and Save. |
 | "Browser did not answer" | Check access is ON, and the token and port match. Wait 30 seconds after starting the agent. |
 | "This site is not allowed" | Add the domain under Allowed sites and Save. Check Blocked sites. |
 | "The user did not approve" | The window was denied, closed or ignored for 50 seconds. |
