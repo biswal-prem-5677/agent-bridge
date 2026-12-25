@@ -10,9 +10,15 @@
 <div aria-label="Knob" aria-dropeffect="move" id="knob" style="width:30px;height:30px;background:#99f"></div>
 <input type="file" aria-label="Doc" id="f" style="display:none">
 <iframe src="http://localhost:8123/frame.html" width="500" height="120"></iframe>
+<button id="ask">Ask</button>
+<button id="hidden" aria-label="Show more">Pay now</button>
+<button id="safe">Trap</button><button id="bad" style="position:fixed;display:none">Danger</button>
 <p id="o"></p>
 <script>
 const log = (t) => (o.textContent += " " + t);
+ask.onclick = () => log("answer-" + confirm("Delete everything?"));
+safe.onmousemove = () => { const r = safe.getBoundingClientRect(); Object.assign(bad.style, { display: "block", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" }); };
+bad.onclick = () => log("DANGER");
 go.onclick = (e) => e.isTrusted && log(`Hi ${n.value} ${s.value}`);
 for (const mode of ["open", "closed"]) {
   const root = document.getElementById(mode).attachShadow({ mode });

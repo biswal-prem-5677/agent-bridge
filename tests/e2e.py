@@ -53,6 +53,7 @@ with sync_playwright() as pw:
         args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}"])
     worker = context.service_workers[0] if context.service_workers else context.wait_for_event("serviceworker")
     page = context.pages[0]
+    context.on("dialog", lambda dialog: None)  # leave page dialogs to the extension
 
     def config(**values):
         worker.evaluate("v => chrome.storage.local.set(v)", values)
@@ -66,6 +67,8 @@ with sync_playwright() as pw:
                 if windows:
                     break
                 page.wait_for_timeout(100)
+            if not windows:
+                raise SystemExit("no approval window, got: " + str(reply()))
             windows[0].wait_for_selector("#allow:enabled")
             try:
                 windows[0].click("#" + answer)
@@ -135,6 +138,22 @@ with sync_playwright() as pw:
     check("blocked site wins", call("snapshot", tabId=tab)[0])
     config(blocked="")
     check("file: pages are refused", call("navigate", tabId=tab, url="file:///etc/passwd")[0])
+
+    ref = snapshot(tab)[1]
+    out = call("click", tabId=tab, ref=ref["Ask"])[1]
+    check("dialog is answered Cancel", "answered Cancel" in out and "answer-false" in snapshot(tab)[2], out)
+    config(approval="risky")
+    check("hidden 'Pay' label still asks", call("click", "deny", tabId=tab, ref=ref["Show more"])[0])
+    config(approval="never")
+    error, out = call("click", tabId=tab, ref=ref["Trap"])
+    check("swapped click target is not clicked", error and "DANGER" not in snapshot(tab)[2], out)
+    check("zero-length drag is refused", call("drag", tabId=tab, ref=ref["Knob"], dx=0, dy=0)[0])
+    for entry in ["*.127.0.0.1", "127.0.0.1,", "http://127.0.0.1:8123/"]:
+        config(blocked=entry)
+        check(f"blocked entry {entry!r}", call("snapshot", tabId=tab)[0])
+    config(blocked="")
+    blank = json.loads(call("open_tab")[1])["tabId"]
+    check("blank page cannot be read", call("snapshot", tabId=blank)[0])
 
     config(enabled=False)
     context.close()

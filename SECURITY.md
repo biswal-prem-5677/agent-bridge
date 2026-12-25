@@ -11,9 +11,15 @@ Agent Bridge lets software act inside your logged-in browser. Treat it with care
   extension's own approval window through these tools.
 - Uploads are limited to files in `AgentBridge/uploads`, and every upload and
   download needs approval.
+- A click is cancelled if something moves over the approved element, and keys
+  are not sent into embedded frames.
+- Page dialogs are closed automatically; questions are answered Cancel.
 - The log keeps the last 200 actions without typed text or code.
 
 ## Known risks
+- A hostile page may still find ways to mislead these checks; a page controls
+  what it displays. A blocked site's address can still be requested through a
+  redirect, although the agent cannot then read it.
 - The agent reads allowed pages **without asking**, using your logins.
 - A web page can contain text that tries to trick your agent.
 - "Risky actions only" guesses from English button names and can miss one.

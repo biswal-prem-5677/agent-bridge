@@ -29,6 +29,12 @@ function readUpload(name) {
   return fs.readFileSync(file).toString("base64");
 }
 
+if (process.argv.includes("--setup")) {
+  console.log(`1. Token to paste into the extension:\n\n   ${TOKEN}\n\n2. Add this to your agent's MCP settings:\n`);
+  console.log(JSON.stringify({ mcpServers: { "agent-bridge": { command: "node", args: [__filename] } } }, null, 2));
+  process.exit(0);
+}
+
 const queue = [];          // jobs waiting for the browser
 const pending = new Map(); // id -> {resolve, reject, timer}
 const tasks = [];          // spoken or typed by the user in the extension
@@ -55,6 +61,7 @@ async function call(tool, args) {
       server.listen(PORT, "127.0.0.1");
       throw new Error("Reconnecting to the browser. Try again in a few seconds.");
     }
+    if (res.status === 403) throw new Error(`Another Agent Bridge with a different token is using port ${PORT}`);
     const out = await res.json();
     if (out.error) throw new Error(out.error);
     return out.result;

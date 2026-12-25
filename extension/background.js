@@ -35,13 +35,19 @@ async function detachAll() {
   attached.clear();
 }
 
+// "*.Bank.com:443/x," and "bank.com." both mean bank.com and its subdomains.
+function domainOf(entry) {
+  try {
+    const bare = entry.replace(/^[a-z]+:\/\//i, "").replace(/^\*\./, "");
+    return new URL("http://" + bare).hostname.replace(/\.$/, "");
+  } catch { return ""; }
+}
+
 function matches(url, list) {
   let host;
   try { host = new URL(url).hostname.replace(/\.$/, ""); } catch { return false; }
-  return list.split(/\s+/).filter(Boolean).some((entry) => {
-    const d = entry.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-    return host === d || host.endsWith("." + d);
-  });
+  return list.split(/[\s,;]+/).filter(Boolean).map(domainOf)
+    .some((d) => d && (host === d || host.endsWith("." + d)));
 }
 
 const isBlocked = (url, s) => matches(url, s.blocked) ||
@@ -56,7 +62,7 @@ async function getTab(tabId, s) {
   const tab = tabId ? await chrome.tabs.get(tabId)
     : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
   if (!tab) throw new Error("No tab found");
-  checkUrl(tab.pendingUrl || tab.url, s);
+  for (const url of [tab.url, tab.pendingUrl]) if (url) checkUrl(url, s);
   return tab;
 }
 
@@ -64,9 +70,19 @@ async function cdp(tabId, method, params = {}) {
   if (!attached.has(tabId)) {
     await chrome.debugger.attach({ tabId }, "1.3");
     attached.add(tabId);
+    await chrome.debugger.sendCommand({ tabId }, "Page.enable");
   }
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
+// Page pop-ups would freeze the tab. Alerts are closed; questions are answered "Cancel".
+const dialogs = [];
+chrome.debugger.onEvent.addListener(({ tabId }, method, p) => {
+  if (method !== "Page.javascriptDialogOpening") return;
+  const accept = p.type === "alert";
+  dialogs.push(`${p.type}: "${p.message.slice(0, 200)}" (${accept ? "closed" : "answered Cancel"})`);
+  chrome.debugger.sendCommand({ tabId }, "Page.handleJavaScriptDialog", { accept }).catch(() => {});
+});
+
 chrome.debugger.onDetach.addListener((source, reason) => {
   attached.delete(source.tabId);
   // Pressing "Cancel" on the browser's debugging banner switches access off.
@@ -102,6 +118,7 @@ async function snapshot(tabId, s) {
     if (frames.length >= 10) break;
   }
   if (!page) throw new Error("Could not read the page");
+  checkUrl(page.url, s); // the document that was actually read
   delete page.origin;
   return frames.length ? { ...page, frames } : page;
 }
@@ -164,23 +181,15 @@ function locate(ref) {
   const top = el.getRootNode().elementFromPoint(x, y);
   if (!kind && top && !el.contains(top) && !top.contains(el) && !top.closest("label")?.contains(el))
     return { error: "Element is covered by something else (popup or banner?)" };
-  const label = el.getAttribute("aria-label") || el.innerText || el.value || el.title || el.name || "";
+  const names = [el.innerText, /^(button|submit|reset|image)$/.test(el.type) ? el.value : "",
+    el.getAttribute("aria-label"), el.title, el.alt].map((t) => (t || "").trim()).filter(Boolean);
+  const label = [...new Set(names.length ? names : [el.name || ""])].join(" | ");
   return { x, y, kind, origin: self.origin,
-    label: el.type === "password" ? "password field" : label.trim().slice(0, 120) };
+    label: el.type === "password" ? "password field" : label.slice(0, 160),
+    risky: !label || /pay|buy|order|purchase|checkout|send|delete|remove|submit|confirm|publish|post|transfer|share|sign|accept|unsubscribe|cancel/i.test(label) };
 }
 
-// Runs inside the web page.
-function prepareField(ref) {
-  const el = window.__agentRefs?.[ref];
-  if (!el?.isConnected) return { error: "Element not found. Take a new snapshot." };
-  el.focus();
-  if (el.isContentEditable) getSelection().selectAllChildren(el);
-  else if (el.select) el.select();
-  else return { error: "This element does not accept text" };
-  return {};
-}
-
-// Used inside frames, where real mouse positions are not available.
+// Clicking inside frames, where real mouse positions are not available.
 function frameClick(ref) {
   const el = window.__agentRefs?.[ref];
   if (!el?.isConnected) return { error: "Element not found. Take a new snapshot." };
@@ -189,7 +198,7 @@ function frameClick(ref) {
   return {};
 }
 
-function frameType(ref, text, submit) {
+function setText(ref, text, submit) {
   const el = window.__agentRefs?.[ref];
   if (!el?.isConnected) return { error: "Element not found. Take a new snapshot." };
   el.focus();
@@ -202,8 +211,8 @@ function frameType(ref, text, submit) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   } else return { error: "This element does not accept text" };
-  if (submit) el.form?.requestSubmit();
-  return {};
+  if (submit && el.form) el.form.requestSubmit();
+  return { needsEnter: submit && !el.form && self === top };
 }
 
 // Runs inside the web page: puts a file into a file input.
@@ -217,6 +226,47 @@ function setFile(ref, name, data) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
   return {};
+}
+
+// Runs inside the web page. While on, mouse events that miss the approved element are cancelled.
+function guard(ref, on) {
+  window.__agentGuard?.();
+  if (!on) { const missed = window.__agentMissed; window.__agentMissed = false; return missed; }
+  const el = window.__agentRefs?.[ref];
+  if (!el) return true;
+  window.__agentMissed = false;
+  const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+  const undo = [];
+  // One check per shadow level, because closed shadow roots hide their insides.
+  for (let node = el; node; node = node.getRootNode().host) {
+    const root = node.getRootNode(), target = node;
+    const scope = root === document ? window : root;
+    const check = (e) => {
+      const path = e.composedPath();
+      if (path.includes(target) || [...(target.labels || [])].some((l) => path.includes(l))) return;
+      window.__agentMissed = true;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    for (const t of types) scope.addEventListener(t, check, true);
+    undo.push(() => types.forEach((t) => scope.removeEventListener(t, check, true)));
+  }
+  const frames = [...document.querySelectorAll("iframe,frame,object,embed")].map((f) => [f, f.style.cssText]);
+  for (const [f] of frames) f.style.setProperty("pointer-events", "none", "important");
+  window.__agentGuard = () => {
+    undo.forEach((u) => u());
+    for (const [f, css] of frames) f.style.cssText = css;
+    window.__agentGuard = null;
+  };
+  return false;
+}
+
+// Runs inside the web page: is the keyboard focus inside an embedded frame?
+function focusInFrame() {
+  let el = document.activeElement;
+  for (let root; el && (root = el instanceof HTMLElement && chrome.dom.openOrClosedShadowRoot(el))?.activeElement;)
+    el = root.activeElement;
+  return /^(IFRAME|FRAME|OBJECT|EMBED)$/.test(el?.tagName);
 }
 
 // Runs inside the web page.
@@ -283,6 +333,15 @@ function drag(ref, toRef, dx, dy, perform) {
   const [tx, ty] = to ? middle(to) : [x + dx, y + dy];
   if (tx < 0 || ty < 0 || tx >= innerWidth || ty >= innerHeight)
     return { error: "The drop position is outside the visible page" };
+  // Both ends must really be what they look like: nothing on top, no frames.
+  const hit = (el, px, py) => {
+    const top = el.getRootNode().elementFromPoint(px, py);
+    return top && (el.contains(top) || top.contains(el));
+  };
+  const drop = to || document.elementFromPoint(tx, ty);
+  if (!to && Math.hypot(dx, dy) < 5) return { error: "Too short to be a drag. Use click." };
+  if (!hit(from, x, y) || (to && !hit(to, tx, ty)) || /^(IFRAME|FRAME|OBJECT|EMBED)$/.test(drop?.tagName))
+    return { error: "Something else is in the way of this drag" };
   const html5 = from.draggable === true;
   if (perform && html5) {
     const target = to || document.elementFromPoint(tx, ty);
@@ -300,7 +359,6 @@ function drag(ref, toRef, dx, dy, perform) {
 }
 
 
-const RISKY = /pay|buy|order|purchase|checkout|send|delete|remove|submit|confirm|publish|post|transfer|share|sign|accept|unsubscribe|cancel/i;
 const approvals = new Map(); // id -> {info, finish}
 
 // Shows a window with Allow / Deny. No answer within 50 seconds means Deny.
@@ -357,8 +415,17 @@ async function siteOf(a) {
 async function logged(tool, a) {
   const site = await siteOf(a);
   let outcome = "ok";
-  try { return await run(tool, a); }
-  catch (e) { outcome = String(e.message || e).slice(0, 100); throw e; }
+  try {
+    dialogs.length = 0;
+    const result = await run(tool, a);
+    if (!dialogs.length) return result;
+    return `${typeof result === "string" ? result : JSON.stringify(result)}. Page dialog ${dialogs.join("; ")}`;
+  }
+  catch (e) {
+    // JavaScript errors can contain page data, so only the fact is kept.
+    outcome = tool === "run_javascript" ? "failed" : String(e.message || e).slice(0, 100);
+    throw e;
+  }
   finally {
     const { log = [] } = await chrome.storage.local.get("log");
     log.push({ time: Date.now(), tool, site, outcome });
@@ -373,9 +440,11 @@ async function run(tool, a) {
     throw new Error("Read-only mode is on");
 
   if (tool === "list_tabs") {
-    return (await chrome.tabs.query({})).map((t) => isBlocked(t.url, s)
-      ? { tabId: t.id, title: "(blocked)" }
-      : { tabId: t.id, title: t.title, url: t.url, active: t.active });
+    return (await chrome.tabs.query({})).map((t) => {
+      try { for (const url of [t.url, t.pendingUrl]) if (url) checkUrl(url, s); }
+      catch { return { tabId: t.id, title: "(not allowed)" }; }
+      return { tabId: t.id, title: t.title, url: t.url, active: t.active };
+    });
   }
   if (tool === "list_downloads") {
     const { downloads = [] } = await chrome.storage.session.get("downloads");
@@ -401,11 +470,14 @@ async function run(tool, a) {
 
   const tab = await getTab(a.tabId, s);
   const id = tab.id;
+  // A blank page can belong to whichever site opened it.
+  if ((tab.url || tab.pendingUrl) === "about:blank" && !["switch_tab", "close_tab", "navigate", "go_back"].includes(tool))
+    throw new Error("This is a blank page. Navigate to a website first.");
   const site = tab.url || tab.pendingUrl;
   // Ask the person, then make sure the tab did not move while they were deciding.
   const ask = async (risky, action, target, code, extra = {}) => {
     await approve(s, risky, { action, target, site, code, ...extra });
-    const now = await chrome.tabs.get(id);
+    const now = await getTab(id, s);
     if ((now.url || now.pendingUrl) !== site) throw new Error("The page changed. Take a new snapshot.");
   };
   if (tool === "close_tab") {
@@ -445,19 +517,28 @@ async function run(tool, a) {
     case "snapshot": return snapshot(id, s);
     case "screenshot": {
       const shot = await cdp(id, "Page.captureScreenshot", { format: "jpeg", quality: 70 });
+      await getTab(id, s); // the page may have changed while capturing
       return { image: shot.data };
     }
     case "click": {
       const first = await find();
       if (first.kind === "file") throw new Error("This is a file input. Use upload_file.");
-      await ask(!first.label || RISKY.test(first.label), "Click", (first.label || "(no label)") + first.where);
+      await ask(first.risky, "Click", (first.label || "(no label)") + first.where);
       const { x, y, frameId, local } = await unchanged(first);
+      await cdp(id, "Page.enable"); // so a dialog opened by the click gets answered
       if (frameId) unwrap(await inPage(id, frameClick, [local], frameId));
       else {
         const base = { x, y, button: "left", clickCount: 1 };
         await cdp(id, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-        await cdp(id, "Input.dispatchMouseEvent", { ...base, type: "mousePressed" });
-        await cdp(id, "Input.dispatchMouseEvent", { ...base, type: "mouseReleased" });
+        await inPage(id, guard, [local, true]);
+        let missed = false;
+        try {
+          await cdp(id, "Input.dispatchMouseEvent", { ...base, type: "mousePressed" });
+          await cdp(id, "Input.dispatchMouseEvent", { ...base, type: "mouseReleased" });
+        } finally {
+          missed = await inPage(id, guard, [local, false]).catch(() => false);
+        }
+        if (missed) throw new Error("Something moved over the element, so the click was cancelled");
       }
       await waitForLoad(id);
       return "clicked";
@@ -467,12 +548,11 @@ async function run(tool, a) {
       await ask(!!a.submit, a.submit ? "Type and press Enter" : "Type",
         `Into: ${first.label || "(no label)"}\nText: ${a.text}${first.where}`);
       const { frameId, local } = await unchanged(first);
-      if (frameId) unwrap(await inPage(id, frameType, [local, String(a.text), !!a.submit], frameId));
-      else {
-        unwrap(await inPage(id, prepareField, [local]));
-        if (a.text) await cdp(id, "Input.insertText", { text: a.text });
-        else await pressKey(id, "Delete");
-        if (a.submit) await pressKey(id, "Enter");
+      await cdp(id, "Page.enable");
+      const enter = unwrap(await inPage(id, setText, [local, String(a.text), !!a.submit], frameId)).needsEnter;
+      if (enter) {
+        if (await inPage(id, focusInFrame)) throw new Error("Focus moved into a frame, so Enter was not pressed");
+        await pressKey(id, "Enter");
       }
       if (a.submit) await waitForLoad(id);
       return "typed";
@@ -504,14 +584,22 @@ async function run(tool, a) {
         const mouse = (type, x, y, buttons) =>
           cdp(id, "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
         await mouse("mouseMoved", p.x, p.y, 0);
+        await inPage(id, (on) => document.querySelectorAll("iframe,frame,object,embed")
+          .forEach((f) => f.style.setProperty("pointer-events", on ? "none" : "", "important")), [true]);
         await mouse("mousePressed", p.x, p.y, 1);
         for (let i = 1; i <= 10; i++)
           await mouse("mouseMoved", p.x + (p.tx - p.x) * i / 10, p.y + (p.ty - p.y) * i / 10, 1);
         await mouse("mouseReleased", p.tx, p.ty, 0);
+        await inPage(id, () => document.querySelectorAll("iframe,frame,object,embed")
+          .forEach((f) => f.style.removeProperty("pointer-events"))).catch(() => {});
       }
       return "dragged";
     }
-    case "press_key": parseKey(a.key); await ask(/Enter$|\+/.test(a.key), "Press a key", a.key); await pressKey(id, a.key); await waitForLoad(id); return "pressed";
+    case "press_key":
+      parseKey(a.key);
+      await ask(/Enter$|\+/.test(a.key), "Press a key", a.key);
+      if (await inPage(id, focusInFrame)) throw new Error("Focus is inside an embedded frame. Keys are not sent there.");
+      await pressKey(id, a.key); await waitForLoad(id); return "pressed";
     case "scroll":
       await inPage(id, (dy) => window.scrollBy(0, dy), [a.direction === "up" ? -700 : 700]);
       return "scrolled";
@@ -525,6 +613,20 @@ async function run(tool, a) {
     default: throw new Error("Unknown tool: " + tool);
   }
 }
+
+// A download can be redirected, so check where it really came from.
+chrome.downloads.onChanged.addListener(async ({ id }) => {
+  const { downloads = [] } = await chrome.storage.session.get("downloads");
+  if (!downloads.includes(id)) return;
+  const [item] = await chrome.downloads.search({ id });
+  if (!item) return;
+  try { checkUrl(item.finalUrl || item.url, await settings()); }
+  catch {
+    await chrome.downloads.cancel(id).catch(() => {});
+    await chrome.downloads.removeFile(id).catch(() => {});
+    await chrome.downloads.erase({ id });
+  }
+});
 
 chrome.alarms.create("wake", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(poll);

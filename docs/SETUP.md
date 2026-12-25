@@ -15,8 +15,8 @@ permanent place.
 3. Click **Load unpacked** and choose the `extension` folder.
 
 ## 3. Create your token
-Run `node server/server.js` once, then stop it with Ctrl+C. The token is saved
-in `.agent-bridge-token` in your home folder.
+Run `node server/server.js --setup`. It prints your token and the exact settings
+to paste into your agent. Do not share the output.
 
 ## 4. Configure the extension
 Click its icon. Open **Connection and advanced** and paste the token, add the

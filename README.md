@@ -39,7 +39,7 @@ flowchart LR
 ```bash
 git clone https://github.com/biswal-prem-5677/agent-bridge.git
 cd agent-bridge
-node server/server.js   # creates your token, then press Ctrl+C
+node server/server.js --setup   # shows your token and agent settings
 ```
 Then load the `extension` folder in your browser and connect your agent.
 Follow the [setup guide](docs/SETUP.md).
