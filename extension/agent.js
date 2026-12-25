@@ -33,6 +33,11 @@ const TOOLS = [
 
 let controller = null;
 
+// STOP in the popup must also end a request that is waiting for the AI.
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.enabled?.newValue === false) controller?.abort();
+});
+
 function show(message, kind = "card") {
   const el = document.createElement("div");
   el.className = kind;
@@ -42,8 +47,14 @@ function show(message, kind = "card") {
 }
 
 async function activeWebTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tab && /^https?:/.test(tab.url || "") ? tab : null;
+  const isWeb = (t) => /^https?:/.test(t.url || "");
+  const tabs = await chrome.tabs.query({ currentWindow: true });
+  const active = tabs.find((t) => t.active);
+  if (active && isWeb(active)) return active;
+  // When this panel is itself a tab, use the website looked at most recently.
+  if (active?.url?.startsWith(chrome.runtime.getURL("")))
+    return tabs.filter(isWeb).sort((x, y) => (y.lastAccessed || 0) - (x.lastAccessed || 0))[0] || null;
+  return null;
 }
 
 async function runTool(name, args) {

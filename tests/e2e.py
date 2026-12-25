@@ -3,7 +3,7 @@
 
 Needs: pip install playwright && playwright install chromium
 """
-import atexit, functools, http.server, json, os, subprocess, sys, tempfile, threading
+import atexit, functools, http.server, json, os, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -42,6 +42,9 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path.startswith("/slow"):
+            time.sleep(8)
+            return
         anthropic = self.path == "/v1/messages"
         if anthropic:
             results = [c["content"] for m in body["messages"] if isinstance(m["content"], list)
@@ -225,6 +228,35 @@ with sync_playwright() as pw:
         feed = panel.inner_text("#feed")
         check(f"built-in agent ({provider})", "Page says: Hi Agent" in feed, feed)
         panel.close()
+
+    # A tab-based panel works on the website you were last on, and STOP ends a waiting task.
+    config(enabled=True, allowed="", llm={"provider": "openai", "base": f"http://127.0.0.1:{LLM}/slow",
+                                          "model": "test", "key": ""})
+    page.goto(f"http://127.0.0.1:{WEB}/index.html")
+    panel = context.new_page()
+    panel.goto(worker.url.replace("background.js", "agent.html"))
+    panel.click("#allow")
+    panel.wait_for_selector("#status:text-is('127.0.0.1 is now allowed.')", timeout=5000)
+    check("Allow this site", True)
+    panel.fill("#task", "wait")
+    panel.click("#run")
+    panel.wait_for_selector("#status:text-is('Thinking')", timeout=5000)
+    config(enabled=False)
+    try:
+        panel.wait_for_selector("#status:text-is('Stopped.')", timeout=4000)
+        check("STOP ends a waiting task", True)
+    except Exception:
+        check("STOP ends a waiting task", False, panel.inner_text("#status"))
+
+    popup = context.new_page()
+    errors = []
+    popup.on("pageerror", lambda e: errors.append(str(e)))
+    popup.goto(worker.url.replace("background.js", "popup.html"))
+    popup.wait_for_timeout(500)
+    popup.click("#openAgent")
+    page.wait_for_timeout(1000)
+    panels = worker.evaluate("() => chrome.runtime.getContexts({contextTypes: ['SIDE_PANEL']}).then(c => c.length)")
+    check("Give a task opens the side panel", panels == 1 and not errors, (panels, errors))
 
     config(enabled=False)
     context.close()

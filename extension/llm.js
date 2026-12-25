@@ -14,6 +14,12 @@ async function post(url, headers, body, signal) {
   return res.json();
 }
 
+// Old page snapshots are large and out of date, so only the latest two are sent again.
+function shorten(results) {
+  const big = results.filter((r) => r.content.length > 2000);
+  for (const r of big.slice(0, -2)) r.content = "(old page snapshot removed; take a new one if needed)";
+}
+
 // Returns a chat that keeps its own history in the provider's format.
 function createChat(config, system, tools) {
   const base = config.base.replace(/\/+$/, "");
@@ -22,6 +28,7 @@ function createChat(config, system, tools) {
   if (config.provider === "anthropic") return {
     user: (text) => messages.push({ role: "user", content: text }),
     async next(signal) {
+      shorten(messages.flatMap((m) => Array.isArray(m.content) ? m.content.filter((c) => c.type === "tool_result") : []));
       const out = await post(`${base}/v1/messages`, {
         "x-api-key": config.key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true"
       }, { model: config.model, max_tokens: 4096, system, messages,
@@ -40,6 +47,7 @@ function createChat(config, system, tools) {
   return {
     user: (text) => messages.push({ role: "user", content: text }),
     async next(signal) {
+      shorten(messages.filter((m) => m.role === "tool"));
       const out = await post(`${base}/chat/completions`, config.key ? { Authorization: `Bearer ${config.key}` } : {}, {
         model: config.model, messages,
         tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } }))

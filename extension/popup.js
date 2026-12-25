@@ -51,12 +51,11 @@ $("allowSite").onclick = async () => {
   $("status").textContent = `${url.hostname} is now allowed.`;
 };
 
-$("openAgent").onclick = async () => {
-  try {
-    const { id } = await chrome.windows.getCurrent();
-    await chrome.sidePanel.open({ windowId: id });
-    window.close();
-  } catch {
-    chrome.tabs.create({ url: "agent.html" }); // browsers without a side panel
-  }
+// The side panel must be opened straight from the click, so find the window beforehand.
+let windowId;
+chrome.windows.getCurrent().then((w) => (windowId = w.id));
+$("openAgent").onclick = () => {
+  const asTab = () => chrome.tabs.create({ url: "agent.html" }); // browsers without a side panel
+  if (!chrome.sidePanel) return asTab();
+  chrome.sidePanel.open({ windowId }).then(() => window.close(), asTab);
 };
