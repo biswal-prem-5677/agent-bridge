@@ -8,7 +8,8 @@ const PROVIDERS = {
 
 async function post(url, headers, body, signal) {
   const res = await fetch(url, {
-    method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal
+    method: "POST", redirect: "error", // a redirect could carry the key to another server
+    headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal
   });
   if (!res.ok) throw new Error(`The AI service answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
   return res.json();
@@ -34,9 +35,12 @@ function createChat(config, system, tools) {
       }, { model: config.model, max_tokens: 4096, system, messages,
         tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema })) }, signal);
       messages.push({ role: "assistant", content: out.content });
+      const cut = out.stop_reason === "max_tokens";
       return {
         text: out.content.filter((c) => c.type === "text").map((c) => c.text).join("\n"),
-        calls: out.content.filter((c) => c.type === "tool_use").map((c) => ({ id: c.id, name: c.name, args: c.input }))
+        problem: cut ? "The reply was cut off." : out.stop_reason === "refusal" ? "The model declined." : "",
+        calls: out.content.filter((c) => c.type === "tool_use")
+          .map((c) => ({ id: c.id, name: c.name, args: c.input, broken: cut }))
       };
     },
     results: (list) => messages.push({ role: "user",
@@ -53,14 +57,17 @@ function createChat(config, system, tools) {
         tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } }))
       }, signal);
       const message = out.choices?.[0]?.message;
+      const finish = out.choices?.[0]?.finish_reason;
       if (!message) throw new Error("The AI service sent an unexpected reply");
       messages.push(message);
       return {
         text: message.content || "",
+        problem: finish === "length" ? "The reply was cut off."
+          : finish === "content_filter" || message.refusal ? "The model declined." : "",
         calls: (message.tool_calls || []).map((c) => {
-          let args = {};
-          try { args = JSON.parse(c.function.arguments || "{}"); } catch {}
-          return { id: c.id, name: c.function.name, args };
+          let args = {}, broken = finish === "length";
+          try { args = JSON.parse(c.function.arguments || "{}"); } catch { broken = true; }
+          return { id: c.id, name: c.function.name, args, broken };
         })
       };
     },

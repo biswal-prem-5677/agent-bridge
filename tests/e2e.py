@@ -30,6 +30,9 @@ threading.Thread(target=web.serve_forever, daemon=True).start()
 LLM = 8124
 
 
+hits = []
+
+
 class FakeModel(http.server.BaseHTTPRequestHandler):
     """Plays a fixed script: open the page, read it, type, click, read, answer."""
 
@@ -42,6 +45,24 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        hits.append(self.path)
+        if self.path.startswith("/redirect"):
+            self.send_response(307)
+            self.send_header("Location", f"http://localhost:{LLM}/elsewhere")
+            self.end_headers()
+            return
+        if self.path.startswith(("/broken", "/extra")):
+            answered = [m["content"] for m in body["messages"] if m["role"] == "tool"]
+            name, arguments = ("close_tab", "{") if self.path.startswith("/broken") else ("upload_file", '{"ref": "e1", "file": "x", "data": "eA=="}')
+            message = ({"role": "assistant", "content": "Refused: " + answered[-1]} if answered else
+                       {"role": "assistant", "content": None, "tool_calls": [
+                           {"id": "c1", "type": "function", "function": {"name": name, "arguments": arguments}}]})
+            data = json.dumps({"choices": [{"message": message}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path.startswith("/slow"):
             time.sleep(8)
             return
@@ -257,6 +278,49 @@ with sync_playwright() as pw:
     page.wait_for_timeout(1000)
     panels = worker.evaluate("() => chrome.runtime.getContexts({contextTypes: ['SIDE_PANEL']}).then(c => c.length)")
     check("Give a task opens the side panel", panels == 1 and not errors, (panels, errors))
+
+    # What a faulty or hostile AI service must not be able to do.
+    def ask_panel(path, expected):
+        config(enabled=True, approval="never", llm={"provider": "openai", "base": f"http://127.0.0.1:{LLM}/{path}",
+                                                    "model": "test", "key": "k"})
+        other = context.new_page()
+        other.goto(worker.url.replace("background.js", "agent.html"))
+        other.fill("#task", "go")
+        other.dblclick("#run")
+        other.wait_for_timeout(1500)
+        seen = other.inner_text("#feed") + " | " + other.inner_text("#status")
+        check(expected[0], expected[1] in seen, seen)
+        return other
+
+    before = len(context.pages)
+    hits.clear()
+    ask_panel("broken", ("broken tool call is not run", "Refused: The tool call was incomplete")).close()
+    check("double click starts one task", len(hits) == 2 and len(context.pages) == before, hits)
+    ask_panel("extra", ("tool that was not offered is refused", "Refused: Unknown tool")).close()
+    hits.clear()
+    other = ask_panel("redirect", ("redirect is reported", "Failed to fetch"))
+    check("key is not sent along a redirect", not any("elsewhere" in h for h in hits), hits)
+    other.click("#model-settings summary")
+    other.fill("#base", "https://other.example/v1")
+    other.click("#saveModel")
+    other.wait_for_timeout(500)
+    check("new server needs the key again", "Type the key" in other.inner_text("#status"), other.inner_text("#status"))
+    other.close()
+
+    # Built-in agent only (no server token): the debugger must stay attached between actions.
+    config(enabled=False)
+    config(enabled=True, token="", allowed="127.0.0.1", approval="never")
+    panel = context.new_page()
+    panel.goto(worker.url.replace("background.js", "agent.html"))
+
+    def panel_tool(tool, **args):
+        return panel.evaluate("m => chrome.runtime.sendMessage(m)", {"type": "tool", "tool": tool, "args": args})
+
+    tab = panel_tool("open_tab", url=f"http://127.0.0.1:{WEB}/index.html")["result"]["tabId"]
+    panel_tool("press_key", tabId=tab, key="Tab")
+    panel.wait_for_timeout(1000)
+    attached = worker.evaluate("id => chrome.debugger.getTargets().then(t => t.some(x => x.tabId === id && x.attached))", tab)
+    check("page dialogs stay handled without a token", attached)
 
     config(enabled=False)
     context.close()

@@ -33,6 +33,33 @@ const TOOLS = [
 
 let controller = null;
 
+// A call that is cut off, not offered or incomplete is reported back, never run.
+function checkCall({ name, args, broken }) {
+  const spec = PANEL_TOOLS.includes(name) && TOOLS.find((t) => t.name === name);
+  if (!spec) return "Unknown tool";
+  if (broken || !args || typeof args !== "object") return "The tool call was incomplete. Send it again.";
+  const missing = spec.schema.required.filter((key) => args[key] === undefined || args[key] === null);
+  return missing.length ? `Missing: ${missing.join(", ")}` : "";
+}
+
+// Makes a large page fit, and says what was left out.
+function fit(value, limit = 30000) {
+  if (typeof value === "string") return value.slice(0, limit);
+  if (JSON.stringify(value).length <= limit || !value?.elements) return JSON.stringify(value).slice(0, limit);
+  const page = structuredClone(value);
+  const parts = [page, ...(page.frames || [])];
+  for (const part of parts) part.text = part.text.slice(0, part === page ? 8000 : 1500);
+  let dropped = 0;
+  page.note = "Page text was shortened.";
+  while (JSON.stringify(page).length > limit - 100) {
+    const longest = parts.reduce((x, y) => (y.elements.length > x.elements.length ? y : x));
+    if (!longest.elements.length) break;
+    longest.elements.pop();
+    page.note = `Page text was shortened and ${++dropped} elements were left out.`;
+  }
+  return JSON.stringify(page).slice(0, limit);
+}
+
 // STOP in the popup must also end a request that is waiting for the AI.
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.enabled?.newValue === false) controller?.abort();
@@ -61,18 +88,19 @@ async function runTool(name, args) {
   const reply = await chrome.runtime.sendMessage({ type: "tool", tool: name, args });
   if (!reply) return { failed: true, text: "No answer from the extension" };
   const value = reply.error ?? reply.result;
-  return { failed: reply.error !== undefined, text: (typeof value === "string" ? value : JSON.stringify(value)).slice(0, 30000) };
+  return { failed: reply.error !== undefined, text: fit(value) };
 }
 
 async function run() {
   const task = $("task").value.trim();
   if (!task || controller) return;
-  const s = await chrome.storage.local.get({ ...defaults, llm: null });
-  if (!s.llm?.model || !s.llm?.base) { $("model-settings").open = true; return say("Set up your AI model first."); }
-  if (!s.enabled) return say("Turn on Agent access in the extension popup first.");
-
-  controller = new AbortController();
+  controller = new AbortController(); // claimed before any waiting, so a second click does nothing
   $("run").disabled = true;
+  const release = (message) => { controller = null; $("run").disabled = false; say(message); };
+  const s = await chrome.storage.local.get({ ...defaults, llm: null });
+  if (!s.llm?.model || !s.llm?.base) { $("model-settings").open = true; return release("Set up your AI model first."); }
+  if (!s.enabled) return release("Turn on Agent access in the extension popup first.");
+
   $("stop").disabled = false;
   $("task").value = "";
   show(task);
@@ -84,11 +112,17 @@ async function run() {
       say("Thinking");
       const reply = await chat.next(controller.signal);
       if (reply.text) show(reply.text);
-      if (!reply.calls.length) return say("Done.");
+      if (!reply.calls.length) return say(reply.problem || "Done.");
       const results = [];
       for (const call of reply.calls) {
         if (controller.signal.aborted || !(await chrome.storage.local.get(defaults)).enabled)
           return say("Stopped.");
+        const problem = checkCall(call);
+        if (problem) {
+          show(`${call.name}: ${problem}`, "muted");
+          results.push({ id: call.id, failed: true, text: problem });
+          continue;
+        }
         const args = { ...call.args };
         if (args.tabId === undefined && tabId && !["open_tab", "list_tabs", "download", "list_downloads"].includes(call.name))
           args.tabId = tabId;
@@ -148,6 +182,11 @@ $("saveModel").onclick = async () => {
   try { url = new URL(llm.base); } catch {}
   const local = url && ["localhost", "127.0.0.1"].includes(url.hostname);
   if (!url || (url.protocol !== "https:" && !local)) return say("The server address must start with https://");
+  const { llm: saved } = await chrome.storage.local.get({ llm: null });
+  if (saved?.key && llm.key === saved.key && new URL(saved.base).origin !== url.origin) {
+    $("key").value = "";
+    return say("The server changed. Type the key for this server, then Save.");
+  }
   await chrome.storage.local.set({ llm });
   $("model-settings").open = false;
   say("Saved.");

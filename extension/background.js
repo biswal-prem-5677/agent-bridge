@@ -6,6 +6,8 @@ let polling = false;
 
 async function poll() {
   if (polling) return;
+  const start = await settings();
+  if (polling || !start.enabled || !start.token) return;
   polling = true;
   try {
     for (;;) {
@@ -26,7 +28,6 @@ async function poll() {
     }
   } finally {
     polling = false;
-    await detachAll();
   }
 }
 
@@ -397,6 +398,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(""))) return;
   if (sender.url.startsWith(chrome.runtime.getURL("agent.html"))) {
     if (msg.type === "tool") {
+      if (!PANEL_TOOLS.includes(msg.tool)) return reply({ error: "Unknown tool" });
       logged(msg.tool, msg.args || {}).then((result) => reply({ result }),
         (e) => reply({ error: String(e.message || e) }));
       return true; // the reply comes later
@@ -408,6 +410,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 chrome.storage.onChanged.addListener((changes) => {
+  if (changes.enabled?.newValue === false) detachAll();
   if (changes.enabled?.newValue === false) for (const p of [...approvals.values()]) p.finish(false);
 });
 
@@ -567,7 +570,7 @@ async function run(tool, a) {
     }
     case "select_option": {
       const first = await find();
-      await ask(false, "Choose from dropdown", a.option + first.where);
+      await ask(false, "Choose from dropdown", `In: ${first.label || "(no label)"}\nOption: ${a.option}${first.where}`);
       const { frameId, local } = await unchanged(first);
       unwrap(await inPage(id, choose, [local, a.option], frameId));
       return "selected";
