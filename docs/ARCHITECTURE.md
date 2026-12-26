@@ -6,10 +6,23 @@
 | Worker | `extension/background.js` | Checks permissions, runs actions, writes the log |
 | Settings | `extension/popup.*`, `defaults.js` | Your choices |
 | Approval | `extension/approve.*` | Allow or Deny window |
-| Voice | `extension/voice.*` | Speech to task |
+| Task panel | `extension/agent.*` | The built-in agent's chat |
+| Model client | `extension/llm.js` | Talks to Anthropic or OpenAI-compatible services |
+| Panel voice | `extension/speech.js` | Hold to talk and hands-free |
+| Voice page | `extension/voice.*` | Speech to a task for an MCP agent |
 | Log | `extension/log.*` | Recent activity |
 
-## Request flow
+## Built-in agent
+No server is needed. The panel sends your task to the AI provider, and each tool
+call goes to the worker, which applies the same checks and approvals.
+```mermaid
+flowchart LR
+  U((You)) --> P[Task panel]
+  P <--> M[AI provider]
+  P --> W[Worker: checks and approvals] --> B[Browser tabs]
+```
+
+## Request flow with your own agent
 ```mermaid
 sequenceDiagram
   participant A as Agent

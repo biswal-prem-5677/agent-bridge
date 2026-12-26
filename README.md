@@ -8,9 +8,10 @@
 <img alt="No npm dependencies" src="https://img.shields.io/badge/npm%20dependencies-0-0a7e70">
 </p>
 
-Agent Bridge is a browser extension plus a small local server. Together they let
-an AI agent open tabs, read pages, click and type in your own browser, while you
-decide what it may touch.
+Agent Bridge is a browser extension that lets an AI agent open tabs, read pages,
+click and type in your own browser, while you decide what it may touch. Use the
+built-in agent with your own API key, or connect your own agent through the
+included local server.
 
 ## Features
 - **Hands-free voice:** speak a task, hear the reply, say "stop" to end
@@ -70,8 +71,8 @@ Follow the [setup guide](docs/SETUP.md).
 | [Security](SECURITY.md) | Protections and known risks |
 
 ## Status
-In development. Tested in Chromium with scripted commands. Not yet tested with a
-live AI agent, a real microphone, Chrome, Edge or Brave. No independent security
+In development. Tested in Chromium with scripted commands and a simulated
+AI service and microphone. Not yet tested with a live AI model, a real microphone, Chrome, Edge or Brave. No independent security
 review. Read [Security](SECURITY.md) before using it on accounts that matter.
 
 **Not supported yet:** Firefox, Safari and phone browsers.
