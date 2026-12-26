@@ -4,10 +4,12 @@
 <link rel="stylesheet" href="ui.css">
 <body class="page">
 <header><img src="icons/icon48.png" alt=""><h1>Give me a task</h1></header>
+<div id="welcome" class="card muted">Say or type what you want done. You can reply to the agent afterwards.
+  It asks before changing anything and before using a new site.</div>
 <div id="feed" aria-live="polite"></div>
 <textarea id="task" rows="4" placeholder="Example: find the weather page for Jaipur on this site"></textarea>
-<button id="run" class="primary">Run</button><button id="stop" class="danger" disabled>Stop</button><button id="talk">Hold to talk</button>
-<button id="allow">Allow this site</button>
+<button id="run" class="primary">Send</button><button id="stop" class="danger" disabled>Stop</button><button id="talk">Hold to talk</button>
+<button id="allow">Allow this site</button><button id="newChat">New chat</button>
 <p id="status" class="muted" role="status"></p>
 <details id="model-settings"><summary>AI model settings</summary>
   <label>Provider <select id="provider">

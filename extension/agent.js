@@ -32,6 +32,15 @@ const TOOLS = [
 ];
 
 let controller = null;
+let chat = null; // kept after a finished task, so you can reply to the agent
+let tabId;
+
+const STEPS = {
+  list_tabs: "Looking at your tabs", open_tab: "Opening a tab", close_tab: "Closing a tab",
+  switch_tab: "Switching tabs", navigate: "Going to a page", go_back: "Going back", snapshot: "Reading the page",
+  click: "Clicking", type: "Typing", select_option: "Choosing an option", press_key: "Pressing a key",
+  drag: "Dragging", scroll: "Scrolling", download: "Downloading", list_downloads: "Checking downloads"
+};
 
 // A call that is cut off, not offered or incomplete is reported back, never run.
 function checkCall({ name, args, broken }) {
@@ -69,8 +78,10 @@ function show(message, kind = "card") {
   const el = document.createElement("div");
   el.className = kind;
   el.textContent = message;
+  $("welcome").hidden = true;
   $("feed").append(el);
   el.scrollIntoView({ block: "nearest" });
+  return el;
 }
 
 async function activeWebTab() {
@@ -91,6 +102,37 @@ async function runTool(name, args) {
   return { failed: reply.error !== undefined, text: fit(value) };
 }
 
+// Shows a question with buttons. Stop answers it with "no".
+function choose(question, yes, no, signal) {
+  return new Promise((resolve) => {
+    const card = show(question);
+    const done = (answer) => { card.remove(); signal.removeEventListener("abort", refuse); resolve(answer); };
+    const refuse = () => done(false);
+    for (const [label, answer, kind] of [[yes, true, "primary"], [no, false, ""]]) {
+      const button = document.createElement("button");
+      button.textContent = label;
+      button.className = kind;
+      button.onclick = () => done(answer);
+      card.append(document.createElement("br"), button);
+    }
+    signal.addEventListener("abort", refuse);
+  });
+}
+
+// When a site is not on the list, ask you here. The AI cannot press these buttons.
+async function offerSite(args, signal) {
+  const s = await chrome.storage.local.get(defaults);
+  let url;
+  try { url = new URL(args.url || (await chrome.tabs.get(args.tabId)).url); } catch { return false; }
+  if (!s.onlyAllowed || !/^https?:$/.test(url.protocol)) return false;
+  const list = s.allowed.split(/\s+/).filter(Boolean);
+  if (list.includes(url.hostname)) return false; // refused for another reason, such as the blocked list
+  if (!(await choose(`The agent wants to use ${url.hostname}. Allow it?`, "Allow this site", "Don't allow", signal)))
+    return false;
+  await chrome.storage.local.set({ allowed: [...list, url.hostname].join("\n") });
+  return true;
+}
+
 async function run() {
   const task = $("task").value.trim();
   if (!task || controller) return;
@@ -99,20 +141,38 @@ async function run() {
   const release = (message) => { controller = null; $("run").disabled = false; say(message); };
   const s = await chrome.storage.local.get({ ...defaults, llm: null });
   if (!s.llm?.model || !s.llm?.base) { $("model-settings").open = true; return release("Set up your AI model first."); }
-  if (!s.enabled) return release("Turn on Agent access in the extension popup first.");
+  if (!s.enabled) {
+    release("Agent access is off.");
+    const card = show("Agent access is off.");
+    const button = document.createElement("button");
+    button.textContent = "Turn on and send";
+    button.className = "primary";
+    button.onclick = async () => {
+      card.remove();
+      await chrome.storage.local.set({ enabled: true });
+      run();
+    };
+    card.append(document.createElement("br"), button);
+    return;
+  }
 
   $("stop").disabled = false;
   $("task").value = "";
   show(task);
+  const signal = controller.signal;
+  let finished = false;
   try {
-    const chat = createChat(s.llm, SYSTEM, TOOLS);
-    let tabId = (await activeWebTab())?.id;
+    chat ||= createChat(s.llm, SYSTEM, TOOLS);
+    tabId = (await activeWebTab())?.id ?? tabId;
     chat.user(task);
     for (let step = 0; step < 40; step++) {
       say("Thinking");
       const reply = await chat.next(controller.signal);
       if (reply.text) show(reply.text);
-      if (!reply.calls.length) return say(reply.problem || "Done.");
+      if (!reply.calls.length) {
+        finished = !reply.problem;
+        return say(reply.problem || "Done.");
+      }
       const results = [];
       for (const call of reply.calls) {
         if (controller.signal.aborted || !(await chrome.storage.local.get(defaults)).enabled)
@@ -126,20 +186,24 @@ async function run() {
         const args = { ...call.args };
         if (args.tabId === undefined && tabId && !["open_tab", "list_tabs", "download", "list_downloads"].includes(call.name))
           args.tabId = tabId;
-        say(`Doing: ${call.name}`);
-        const result = await runTool(call.name, args);
+        say(STEPS[call.name]);
+        let result = await runTool(call.name, args);
+        if (result.failed && result.text.startsWith("This site is not allowed") && await offerSite(args, signal))
+          result = await runTool(call.name, args);
         if (!result.failed && call.name === "open_tab") tabId = JSON.parse(result.text.split(". Page dialog")[0]).tabId;
         if (!result.failed && call.name === "switch_tab") tabId = args.tabId;
         if (!result.failed && call.name === "close_tab" && args.tabId === tabId) tabId = undefined;
-        show(`${call.name}: ${result.failed ? result.text.slice(0, 200) : "ok"}`, "muted");
+        show(result.failed ? `${STEPS[call.name]}: ${result.text.slice(0, 200)}` : STEPS[call.name], "muted");
         results.push({ id: call.id, ...result });
       }
       chat.results(results);
     }
-    say("Stopped after 40 steps.");
+    finished = true;
+    say("Stopped after 40 steps. Reply \"continue\" to go on.");
   } catch (e) {
     say(e.name === "AbortError" ? "Stopped." : String(e.message || e));
   } finally {
+    if (!finished) chat = null; // a half-finished history would be rejected next time
     controller = null;
     $("run").disabled = false;
     $("stop").disabled = true;
@@ -148,6 +212,17 @@ async function run() {
 }
 
 $("run").onclick = run;
+$("task").onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); run(); }
+};
+$("newChat").onclick = () => {
+  if (controller) return say("Stop the current task first.");
+  chat = null;
+  tabId = undefined;
+  $("feed").replaceChildren();
+  $("welcome").hidden = false;
+  say("");
+};
 $("stop").onclick = () => {
   controller?.abort();
   // Also closes any approval window that is waiting.
@@ -188,6 +263,7 @@ $("saveModel").onclick = async () => {
     return say("The server changed. Type the key for this server, then Save.");
   }
   await chrome.storage.local.set({ llm });
+  if (!controller) chat = null; // a new model starts a new chat
   $("model-settings").open = false;
   say("Saved.");
 };

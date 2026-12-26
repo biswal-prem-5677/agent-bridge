@@ -6,7 +6,9 @@
 3. Open a website, click the icon again and press **Give a task**.
 4. Under **AI model settings**, choose your provider, copy the exact model name
    from the provider's model list, paste your API key and Save.
-5. Press **Allow this site**, type your task and press **Run**.
+5. Type your task and press **Send** (or Enter). If access is off or a site is
+   new, the panel asks you there. Reply to continue, or press **New chat**.
+   The chat is lost when the panel closes.
 
 Providers usually charge per use. Uploads and JavaScript are only available to
 MCP agents.

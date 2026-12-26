@@ -248,6 +248,12 @@ with sync_playwright() as pw:
             print("panel status:", panel.inner_text("#status"))
         feed = panel.inner_text("#feed")
         check(f"built-in agent ({provider})", "Page says: Hi Agent" in feed, feed)
+        hits.clear()
+        panel.fill("#task", "and what does it say now?")
+        panel.press("#task", "Enter")
+        panel.wait_for_timeout(1500)
+        check(f"reply keeps the conversation ({provider})",
+              len(hits) == 1 and panel.inner_text("#feed").count("Page says:") == 2, panel.inner_text("#feed"))
         panel.close()
 
     # A tab-based panel works on the website you were last on, and STOP ends a waiting task.
@@ -278,6 +284,25 @@ with sync_playwright() as pw:
     page.wait_for_timeout(1000)
     panels = worker.evaluate("() => chrome.runtime.getContexts({contextTypes: ['SIDE_PANEL']}).then(c => c.length)")
     check("Give a task opens the side panel", panels == 1 and not errors, (panels, errors))
+
+    # Access off and site not listed: both are settled inside the panel.
+    config(enabled=False, approval="never", allowed="",
+           llm={"provider": "openai", "base": f"http://127.0.0.1:{LLM}", "model": "test", "key": "k"})
+    panel = context.new_page()
+    panel.goto(worker.url.replace("background.js", "agent.html"))
+    try:
+        panel.fill("#task", "type a name and press Go")
+        panel.click("#run")
+        panel.click("text=Turn on and send", timeout=5000)
+        panel.click("#feed >> text=Allow this site", timeout=8000)
+        panel.wait_for_selector("#status:text-is('Done.')", timeout=20000)
+        check("turn on and allow a site from the panel", "Page says: Hi Agent" in panel.inner_text("#feed"),
+              panel.inner_text("#feed"))
+    except Exception as e:
+        check("turn on and allow a site from the panel", False, f"{e} {panel.inner_text('body')}")
+    panel.click("#newChat")
+    check("new chat clears the panel", panel.inner_text("#feed") == "" and panel.is_visible("#welcome"))
+    panel.close()
 
     # What a faulty or hostile AI service must not be able to do.
     def ask_panel(path, expected):

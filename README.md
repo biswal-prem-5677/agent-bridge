@@ -44,7 +44,8 @@ flowchart LR
 2. Click the icon, turn **Agent access ON**, Save.
 3. Open a website, click **Give a task**, set up your AI model and press
    **Allow this site**.
-4. Type or speak your task and press **Run**.
+4. Type or speak your task and press **Send**. Reply to continue, or press
+   **New chat**.
 
 ## Quick start (your own agent, over MCP)
 ```bash
