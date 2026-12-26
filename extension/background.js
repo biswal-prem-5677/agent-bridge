@@ -639,6 +639,11 @@ chrome.downloads.onChanged.addListener(async ({ id }) => {
   }
 });
 
+// Keyboard shortcut for the task panel.
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "open-panel") chrome.sidePanel.open({ windowId: tab.windowId });
+});
+
 chrome.alarms.create("wake", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(poll);
 chrome.storage.onChanged.addListener(poll);

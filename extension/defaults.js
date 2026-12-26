@@ -3,6 +3,6 @@ const defaults = {
   approval: "all", onlyAllowed: true, allowed: "", blocked: ""
 };
 
-// The only tools the built-in agent may use. Upload and JavaScript are not among them.
+// The only tools the built-in agent may use. JavaScript is not among them.
 const PANEL_TOOLS = ["list_tabs", "open_tab", "close_tab", "switch_tab", "navigate", "go_back", "snapshot",
-  "click", "type", "select_option", "press_key", "drag", "scroll", "download", "list_downloads"];
+  "click", "type", "select_option", "press_key", "drag", "scroll", "download", "list_downloads", "upload_file"];

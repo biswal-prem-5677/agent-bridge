@@ -1,0 +1,28 @@
+body.chat{display:flex;flex-direction:column;height:100vh;padding:0;max-width:720px;margin:auto}
+.chat header{padding:10px 12px;border-bottom:1px solid var(--line);gap:8px}
+.chat header h1{flex:1;font-size:15px}
+.chat header img{width:26px;height:26px}
+.chat button,.chat .button{margin:0;padding:6px 10px;font-size:13px}
+.chat details{padding:6px 12px;border-bottom:1px solid var(--line);max-height:60vh;overflow:auto}
+.chat summary{cursor:pointer;color:var(--muted)}
+.chat main{flex:1;overflow:auto;padding:12px}
+#welcome{text-align:center;margin-top:24px}
+#welcome h2{margin:0 0 6px;font-size:20px}
+.chat #welcome .idea{display:block;width:100%;margin:8px 0;padding:10px;text-align:left}
+#feed{display:flex;flex-direction:column;gap:8px}
+#feed>div{white-space:pre-wrap;overflow-wrap:anywhere}
+#feed .user{align-self:flex-end;max-width:85%;background:#253878;color:#fff;border-radius:14px 14px 4px 14px;padding:8px 12px}
+#feed .agent{align-self:flex-start;max-width:92%;background:var(--card);border:1px solid var(--line);border-radius:14px 14px 14px 4px;padding:8px 12px}
+#feed .step{color:var(--muted);font-size:12px;padding-left:10px;border-left:2px solid var(--line)}
+#feed .card{margin:0}
+#feed .card button{margin:8px 8px 0 0}
+.chat footer{padding:8px 12px 12px;border-top:1px solid var(--line)}
+#status{margin:0 0 4px;min-height:18px}
+#task{resize:none;margin:0 0 8px}
+.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.bar label{margin:0}
+.button{display:inline-block;border:1px solid var(--line);background:var(--card);border-radius:8px;cursor:pointer}
+.grow{flex:1}
+#stop:disabled{display:none}
+#voice[aria-pressed=true]{background:#0a7e50;border-color:#0a7e50;color:#fff}
+#files span{display:inline-block;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:2px 8px;margin:0 4px 6px 0;font-size:12px;cursor:pointer}

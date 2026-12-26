@@ -1,17 +1,16 @@
 <!doctype html>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
 <title>Agent Bridge</title>
 <link rel="stylesheet" href="ui.css">
-<body class="page">
-<header><img src="icons/icon48.png" alt=""><h1>Give me a task</h1></header>
-<div id="welcome" class="card muted">Say or type what you want done. You can reply to the agent afterwards.
-  It asks before changing anything and before using a new site.</div>
-<div id="feed" aria-live="polite"></div>
-<textarea id="task" rows="4" placeholder="Example: find the weather page for Jaipur on this site"></textarea>
-<button id="run" class="primary">Send</button><button id="stop" class="danger" disabled>Stop</button><button id="talk">Hold to talk</button>
-<button id="allow">Allow this site</button><button id="newChat">New chat</button>
-<p id="status" class="muted" role="status"></p>
-<details id="model-settings"><summary>AI model settings</summary>
+<link rel="stylesheet" href="agent.css">
+<body class="chat">
+<header>
+  <img src="icons/icon48.png" alt=""><h1>Agent Bridge</h1>
+  <button id="allow" title="Let the agent use the website you are on">Allow this site</button>
+  <button id="newChat">New chat</button>
+</header>
+<details id="model-settings"><summary>Settings</summary>
   <label>Provider <select id="provider">
     <option value="anthropic">Anthropic</option>
     <option value="openai">OpenAI</option>
@@ -21,9 +20,36 @@
   <label>Server address <input type="text" id="base"></label>
   <label>Model name <input type="text" id="model" placeholder="Copy it from your provider's model list"></label>
   <label>API key <input type="password" id="key" autocomplete="off"></label>
-  <button id="saveModel">Save</button>
+  <button id="saveModel" class="primary">Save</button>
+  <label>Voice language <select id="lang">
+    <option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="hi-IN">Hindi</option>
+  </select></label>
   <p class="muted">The pages the agent reads are sent to this provider, which may charge you. The key is stored unencrypted in this browser.</p>
 </details>
+<main>
+  <div id="welcome">
+    <h2>What should I do?</h2>
+    <p class="muted">Say or type it. I ask before changing anything and before using a new site.</p>
+    <button class="idea">Summarise this page</button>
+    <button class="idea">Find the contact details on this site</button>
+    <button class="idea">Fill in this form, but do not submit it</button>
+  </div>
+  <div id="feed" aria-live="polite"></div>
+</main>
+<footer>
+  <p id="status" class="muted" role="status"></p>
+  <div id="files"></div>
+  <textarea id="task" rows="2" placeholder="Give me a task, or reply"></textarea>
+  <div class="bar">
+    <label class="button" title="Attach files the agent may upload">Attach<input type="file" id="attach" multiple hidden></label>
+    <button id="talk" title="Hold while you speak">Hold to talk</button>
+    <button id="voice" aria-pressed="false" title="Speak tasks and hear replies. Say stop to end.">Hands-free</button>
+    <span class="grow"></span>
+    <button id="stop" class="danger" disabled>Stop</button>
+    <button id="run" class="primary">Send</button>
+  </div>
+</footer>
 <script src="defaults.js"></script>
 <script src="llm.js"></script>
 <script src="agent.js"></script>
+<script src="speech.js"></script>

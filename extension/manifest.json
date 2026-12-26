@@ -36,5 +36,13 @@
   },
   "side_panel": {
     "default_path": "agent.html"
+  },
+  "commands": {
+    "open-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
+      "description": "Open the task panel"
+    }
   }
 }

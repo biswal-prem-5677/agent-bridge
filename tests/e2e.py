@@ -46,6 +46,25 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         hits.append(self.path)
+        if self.path.startswith(("/attach", "/voice")):
+            answered = [m["content"] for m in body["messages"] if m["role"] == "tool"]
+            calls = [("snapshot", {})]
+            if self.path.startswith("/attach") and answered:
+                ref = {e["label"]: e["ref"] for e in json.loads(answered[0])["elements"]}
+                calls.append(("upload_file", {"ref": ref["Doc"], "file": "a.txt", "data": "bm9wZQ=="}))
+            if self.path.startswith("/attach") and len(answered) < 2:
+                name, args = calls[len(answered)]
+                message = {"role": "assistant", "content": None, "tool_calls": [
+                    {"id": f"a{len(answered)}", "type": "function",
+                     "function": {"name": name, "arguments": json.dumps(args)}}]}
+            else:
+                message = {"role": "assistant", "content": "Voice reply"}
+            data = json.dumps({"choices": [{"message": message}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path.startswith("/redirect"):
             self.send_response(307)
             self.send_header("Location", f"http://localhost:{LLM}/elsewhere")
@@ -304,6 +323,57 @@ with sync_playwright() as pw:
     check("new chat clears the panel", panel.inner_text("#feed") == "" and panel.is_visible("#welcome"))
     panel.close()
 
+    # Attachments, and hands-free voice with a pretend microphone and speaker.
+    config(enabled=True, approval="never", allowed="127.0.0.1",
+           llm={"provider": "openai", "base": f"http://127.0.0.1:{LLM}/attach", "model": "test", "key": "k"})
+    page.goto(f"http://127.0.0.1:{WEB}/index.html")
+    panel = context.new_page()
+    panel.goto(worker.url.replace("background.js", "agent.html"))
+    panel.set_input_files("#attach", str(uploads / "a.txt"))
+    panel.fill("#task", "upload my file")
+    panel.click("#run")
+    panel.click("#allow", timeout=1000)
+    for _ in range(80):
+        windows = [p for p in context.pages if "approve.html" in p.url and not p.is_closed()]
+        if windows:
+            break
+        panel.wait_for_timeout(100)
+    check("attached upload still asks first", bool(windows), panel.inner_text("body"))
+    if windows:
+        windows[0].wait_for_selector("#allow:enabled")
+        try:
+            windows[0].click("#allow")
+        except Exception:
+            pass
+    panel.wait_for_selector("#status:text-is('Done.')", timeout=15000)
+    web_pages = [p.inner_text("body") for p in context.pages if p.url.startswith("http://127.0.0.1")]
+    check("attached file is uploaded", any("file:a.txt:hello" in t for t in web_pages), web_pages)
+    panel.close()
+
+    config(llm={"provider": "openai", "base": f"http://127.0.0.1:{LLM}/voice", "model": "test", "key": "k"})
+    panel = context.new_page()
+    panel.add_init_script("""
+      const heard = ["hello there", "stop"];
+      window.spoken = [];
+      window.SpeechRecognition = window.webkitSpeechRecognition = class {
+        start() { const said = heard.shift(); setTimeout(() => {
+          if (said) this.onresult({ results: [[{ transcript: said }]] });
+          this.onend(); }, 100); }
+        stop() {} abort() {}
+      };
+      Object.defineProperty(window, "speechSynthesis", { value: {
+        speak: (u) => { window.spoken.push(u.text); setTimeout(() => u.onend(), 50); }, cancel() {} } });
+    """)
+    panel.goto(worker.url.replace("background.js", "agent.html"))
+    hits.clear()
+    panel.click("#voice")
+    panel.wait_for_timeout(2500)
+    state = (panel.locator("#feed .user").all_inner_texts(), panel.evaluate("() => window.spoken"),
+             panel.get_attribute("#voice", "aria-pressed"), len(hits))
+    check("hands-free sends, speaks the reply and stops on 'stop'",
+          state == (["hello there"], ["Voice reply"], "false", 1), state)
+    panel.close()
+
     # What a faulty or hostile AI service must not be able to do.
     def ask_panel(path, expected):
         config(enabled=True, approval="never", llm={"provider": "openai", "base": f"http://127.0.0.1:{LLM}/{path}",
@@ -321,7 +391,7 @@ with sync_playwright() as pw:
     hits.clear()
     ask_panel("broken", ("broken tool call is not run", "Refused: The tool call was incomplete")).close()
     check("double click starts one task", len(hits) == 2 and len(context.pages) == before, hits)
-    ask_panel("extra", ("tool that was not offered is refused", "Refused: Unknown tool")).close()
+    ask_panel("extra", ("upload of a file you did not attach is refused", "Refused: The user has not attached that file")).close()
     hits.clear()
     other = ask_panel("redirect", ("redirect is reported", "Failed to fetch"))
     check("key is not sent along a redirect", not any("elsewhere" in h for h in hits), hits)

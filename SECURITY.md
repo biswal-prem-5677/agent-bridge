@@ -9,6 +9,8 @@ Agent Bridge lets software act inside your logged-in browser. Treat it with care
   header and refuses requests from web pages.
 - Only http and https pages can be controlled, so the agent cannot click the
   extension's own approval window through these tools.
+- The built-in agent uploads only files you attach in the panel. Voice cannot
+  approve actions.
 - Uploads are limited to files in `AgentBridge/uploads`, and every upload and
   download needs approval.
 - A click is cancelled if something moves over the approved element, and keys

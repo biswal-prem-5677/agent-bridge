@@ -28,7 +28,8 @@ const TOOLS = [
   tool("drag", "Drag an element onto toRef, or by dx and dy pixels", { ref: text, toRef: text, dx: { type: "number" }, dy: { type: "number" } }, ["ref"]),
   tool("scroll", "Scroll the page", { direction: { type: "string", enum: ["up", "down"] } }, ["direction"]),
   tool("download", "Download a file from a URL", { url: text }, ["url"]),
-  tool("list_downloads", "Status of downloads")
+  tool("list_downloads", "Status of downloads"),
+  tool("upload_file", "Put a file the user attached into a file input", { ref: text, file: text }, ["ref", "file"])
 ];
 
 let controller = null;
@@ -39,7 +40,7 @@ const STEPS = {
   list_tabs: "Looking at your tabs", open_tab: "Opening a tab", close_tab: "Closing a tab",
   switch_tab: "Switching tabs", navigate: "Going to a page", go_back: "Going back", snapshot: "Reading the page",
   click: "Clicking", type: "Typing", select_option: "Choosing an option", press_key: "Pressing a key",
-  drag: "Dragging", scroll: "Scrolling", download: "Downloading", list_downloads: "Checking downloads"
+  drag: "Dragging", scroll: "Scrolling", download: "Downloading", list_downloads: "Checking downloads", upload_file: "Adding your file"
 };
 
 // A call that is cut off, not offered or incomplete is reported back, never run.
@@ -158,19 +159,20 @@ async function run() {
 
   $("stop").disabled = false;
   $("task").value = "";
-  show(task);
+  show(task, "user");
   const signal = controller.signal;
   let finished = false;
   try {
     chat ||= createChat(s.llm, SYSTEM, TOOLS);
     tabId = (await activeWebTab())?.id ?? tabId;
-    chat.user(task);
+    chat.user(attached.size ? `${task}\n\nFiles I attached: ${[...attached.keys()].join(", ")}` : task);
     for (let step = 0; step < 40; step++) {
       say("Thinking");
       const reply = await chat.next(controller.signal);
-      if (reply.text) show(reply.text);
+      if (reply.text) show(reply.text, "agent");
       if (!reply.calls.length) {
         finished = !reply.problem;
+        if (reply.text) await speak(reply.text);
         return say(reply.problem || "Done.");
       }
       const results = [];
@@ -179,11 +181,19 @@ async function run() {
           return say("Stopped.");
         const problem = checkCall(call);
         if (problem) {
-          show(`${call.name}: ${problem}`, "muted");
+          show(`${call.name}: ${problem}`, "step");
           results.push({ id: call.id, failed: true, text: problem });
           continue;
         }
         const args = { ...call.args };
+        delete args.data; // file contents only ever come from your attachments
+        if (call.name === "upload_file") {
+          if (!attached.has(args.file)) {
+            results.push({ id: call.id, failed: true, text: "The user has not attached that file" });
+            continue;
+          }
+          args.data = attached.get(args.file);
+        }
         if (args.tabId === undefined && tabId && !["open_tab", "list_tabs", "download", "list_downloads"].includes(call.name))
           args.tabId = tabId;
         say(STEPS[call.name]);
@@ -193,7 +203,7 @@ async function run() {
         if (!result.failed && call.name === "open_tab") tabId = JSON.parse(result.text.split(". Page dialog")[0]).tabId;
         if (!result.failed && call.name === "switch_tab") tabId = args.tabId;
         if (!result.failed && call.name === "close_tab" && args.tabId === tabId) tabId = undefined;
-        show(result.failed ? `${STEPS[call.name]}: ${result.text.slice(0, 200)}` : STEPS[call.name], "muted");
+        show(result.failed ? `${STEPS[call.name]}: ${result.text.slice(0, 200)}` : STEPS[call.name], "step");
         results.push({ id: call.id, ...result });
       }
       chat.results(results);
@@ -219,11 +229,14 @@ $("newChat").onclick = () => {
   if (controller) return say("Stop the current task first.");
   chat = null;
   tabId = undefined;
+  attached.clear();
+  showFiles();
   $("feed").replaceChildren();
   $("welcome").hidden = false;
   say("");
 };
 $("stop").onclick = () => {
+  setHandsFree(false);
   controller?.abort();
   // Also closes any approval window that is waiting.
   chrome.storage.local.set({ enabled: false });
@@ -268,19 +281,30 @@ $("saveModel").onclick = async () => {
   say("Saved.");
 };
 
-// Hold to talk
-const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-let listening = null;
-$("talk").onpointerdown = () => {
-  if (!Speech || listening) return !Speech && say("Voice is not available here. Type instead.");
-  const before = $("task").value ? $("task").value + " " : "";
-  listening = new Speech();
-  listening.lang = "en-IN";
-  listening.continuous = listening.interimResults = true;
-  listening.onresult = (e) => ($("task").value = before + [...e.results].map((r) => r[0].transcript).join(""));
-  listening.onerror = () => say("Voice failed. Open \"Speak a task\" from the popup once to allow the microphone.");
-  listening.onend = () => { listening = null; $("talk").textContent = "Hold to talk"; };
-  listening.start();
-  $("talk").textContent = "Listening...";
+// Files you attach are the only ones the agent can upload.
+const attached = new Map();
+function showFiles() {
+  $("files").replaceChildren(...[...attached.keys()].map((name) => {
+    const chip = document.createElement("span");
+    chip.textContent = `${name}  ✕`;
+    chip.title = "Remove";
+    chip.onclick = () => { attached.delete(name); showFiles(); };
+    return chip;
+  }));
+}
+$("attach").onchange = async () => {
+  for (const file of $("attach").files) {
+    if (file.size > 10 * 1024 * 1024) { say(`${file.name} is larger than 10 MB.`); continue; }
+    const url = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(file);
+    });
+    attached.set(file.name, url.slice(url.indexOf(",") + 1));
+  }
+  $("attach").value = "";
+  showFiles();
 };
-window.addEventListener("pointerup", () => listening?.stop());
+
+for (const idea of document.querySelectorAll(".idea"))
+  idea.onclick = () => { $("task").value = idea.textContent; run(); };

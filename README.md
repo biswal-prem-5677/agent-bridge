@@ -13,6 +13,8 @@ an AI agent open tabs, read pages, click and type in your own browser, while you
 decide what it may touch.
 
 ## Features
+- **Hands-free voice:** speak a task, hear the reply, say "stop" to end
+- **Attachments:** the agent can upload only the files you attach
 - **Built-in agent:** type or speak a task in the side panel (bring your own AI
   API key). No Node.js needed for this
 - **Works with any MCP client**, or anything on your computer that can send HTTP

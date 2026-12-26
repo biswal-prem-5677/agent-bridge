@@ -10,8 +10,12 @@
    new, the panel asks you there. Reply to continue, or press **New chat**.
    The chat is lost when the panel closes.
 
-Providers usually charge per use. Uploads and JavaScript are only available to
-MCP agents.
+Press **Alt+Shift+A** to open the panel (change it at
+`chrome://extensions/shortcuts`). **Attach** files you want it to upload.
+**Hands-free** listens, sends, reads the reply aloud and listens again; say
+"stop" to end. Approvals always need a click.
+
+Providers usually charge per use. JavaScript is only available to MCP agents.
 
 The rest of this page is for connecting your own agent.
 
